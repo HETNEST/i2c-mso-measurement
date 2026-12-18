@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+output/
+*.WFM
+*.wfm
+*.isf
+*_ALL.csv
+event_table*.csv
+settings.json
+*.muse-github-snapshot-sync.json
+*.muse-github-snapshot-sync.json.tmp-*

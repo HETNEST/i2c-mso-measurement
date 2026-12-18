@@ -1,0 +1,376 @@
+# Phase 1 profile — Table 11 scope (updated 2026-12-10 per the project owner)
+# I2C automated measurement on Tektronix MSO46B — offline prototype
+# Source: NXP UM10204 Rev. 7.0 (2021-10-01), Ch. 6, Table 11 (p. 44),
+#   "Characteristics of the SDA and SCL bus lines for Standard, Fast, and
+#   Fast-mode Plus I2C-bus devices", verified by pdftotext 2026-12-10.
+#   All values referred to VIH(min) 0.7*VDD and VIL(max) 0.3*VDD.
+# Frozen scope (the project owner, 2026-12-10 09:29 , VnL/VnH removed 2026-12-10 14:26):
+#   Phase 1 target = Table 11 ONLY, excluding Cb, VnL, VnH.
+#   VnL/VnH were retained 2026-12-10 09:30 as derived level items, then
+#   REMOVED 2026-12-10 14:26 by the project owner: their derivation needs Cb
+#   consideration, removed to avoid controversy. Phase 1 is now 13 items.
+#   Cursor display on the waveform follows Figure 38 (p. 45),
+#   "Definition of timing for F/S-mode devices on the I2C-bus",
+#   with VIL = 0.3*VDD, VIH = 0.7*VDD marked on the waveform.
+#   Instrument MSO46B BW-OPTION FW v2.28.19, SUP4-SREMBD, CH1 TPP1000 SCL,
+#   CH2 TPP1000 SDA, LAN/USB by dropdown; modes Sm/Fm/Fm+ only;
+#   DUT I2C Fm demo board repeating same content; default standard
+#   UM10204 Rev. 7.0, user-updatable; result table items, measurement value,
+#   margin, min, max, pass/fail, oscilloscope screenshot; offline demo first;
+#   SMBus deferred, no fields reserved. MCP postponed; reference is the
+#   4/5/6 Series MSO Programmer Manual + https://github.com/tektronix.
+# Judgment rules (the project owner, 2026-12-10 09:40 ) — apply to all 13 items:
+# 1. Blank in Table 11 = no limit on that side. Show "—" in the result
+#    table; it is ignored and has no effect on Pass/Fail. Do not treat a
+#    blank as 0, infinity, or a failed check.
+# 2. Min / Max semantics:
+#      min = lower bound: value must be >= min. Fail if value < min.
+#      max = upper bound: value must be <= max. Fail if value > max.
+#    In words, for tr/tf as the project owner gave the example: min means the edge
+#    must NOT be faster than the min (rise/fall too fast fails); max means
+#    the edge must NOT be slower than the max (rise/fall too slow fails).
+#    Same reading for the others: a min-only time (tLOW, tHIGH, tHD;STA,
+#    tSU;STA, tSU;DAT, tHD;DAT, tSU;STO, tBUF) must not be too short;
+#    a max-only time (tVD;DAT, tVD;ACK) must not be too long; fSCL must
+#    not exceed its max.
+#    Pass = value satisfies every non-blank limit for the selected mode.
+# 3. Margin (same unit as the measurement):
+#      only min: margin = value - min
+#      only max: margin = max - value
+#      both min and max: margin = min(value - min, max - value)
+#    Positive margin = pass, by that amount. Negative margin = fail,
+#    by that amount (how far past the nearest limit). If a side is blank
+#    it contributes no margin term.
+#    Margin boundary (M5): margin >= 0 is Pass, margin < 0 is Fail.
+#    A value exactly equal to a min or max has margin = 0 and passes.
+#    tf min (B2): the authoritative limit is the formula 20*(VDD/5.5),
+#    = 18.1818... ns at VDD = 5 V. Implementation MUST compute the limit
+#    from the formula; 18.18 ns in the template and 18.2 ns in earlier
+#    messages are display-only rounded values. A measurement of 18.19 ns
+#    passes (18.19 > 18.1818...).
+#    Figure 38 anchor table (the reviewer verification 2026-12-10, report
+#    phase1-profile-verification-2026-12-10-anchors-worstcase.md §1.1;
+#    read directly from the Figure 38 dimension-line endpoints; all
+#    values are referenced to VIL(max) 0.3*VDD and VIH(min) 0.7*VDD).
+#    Timing edges are NEVER measured at mid 0.5*VDD.
+#    fSCL: SCL rising @30% -> next SCL rising @30%.
+#    tLOW: SCL falling @30% -> SCL rising @30% (time SCL is below 0.3*VDD).
+#    tHIGH: SCL rising @70% -> SCL falling @70% (time SCL is above 0.7*VDD).
+#    tr: rising edge @30% -> same rising edge @70% (SDA and SCL each).
+#    tf: falling edge @70% -> same falling edge @30% (SDA and SCL each).
+#    tHD;STA: SDA falling @30% (START/Sr recognised) -> SCL falling @70%.
+#    tSU;STA: SCL rising @70% -> SDA falling @70% (Sr begins; corrected
+#      2026-12-10 15:37 by the reviewer A11: end was @30%, Figure 38 Sr dimension
+#      ends at the upper "+" tick @70%).
+#    tSU;DAT: SDA transition @30% (either direction) -> SCL rising @30%.
+#    tHD;DAT: SCL falling @30% (footnote [1][2]) -> SDA transition @30%.
+#    tSU;STO: SCL rising @70% -> SDA rising @30% (STOP starts rising).
+#    tBUF: SDA rising @70% (STOP complete) -> next SDA falling @70%
+#      (next START begins; corrected 2026-12-10 15:37 by the project owner/the reviewer A10:
+#      end was @30%, Figure 38 tBUF dimension ends at the upper "+"
+#      tick @70%).
+#    tVD;DAT: SCL falling @30% -> SDA output valid, falling @30% /
+#      rising @70% (whichever is worse, footnote [10]).
+#    tVD;ACK: SCL falling @30% -> SDA output valid, falling @30% /
+#      rising @70% (whichever is worse, footnote [11]).
+#    tVD;ACK pool rule (the project owner 2026-12-11, the reviewer verification
+#      phase1-profile-verification-2026-12-11-tvdack-nack.md): ACK
+#      instances only; NACK instances are excluded (a NACK carries no
+#      acknowledgement signal, footnote [11] + UM10204 §3.1.6).
+#      Excluded NACK instances stay in the JSON/detail with
+#      excluded_from_tvdack_report and the exclusion count is noted in
+#      the result table. Empty ACK pool -> n/a with a prompt, never a
+#      forced value. Exclusion counts: Tek001 460, Tek000 4, i2c_ALL 1.
+#    Handover worst-point rule (the reviewer F-1, same report): for tVD;DAT and
+#      tVD;ACK, take the WORST valid point among ALL SDA transitions in
+#      the window (falling @30% / rising @70%, latest wins), not the
+#      first transition — a bit8=0 -> ACK window holds two transitions
+#      (transmitter release rise, then receiver ACK pull-down) and the
+#      first is a release transient, not the signal. A bit with no SDA
+#      transition produces no instance. tHD;DAT keeps the first
+#      transition (correct for hold time).
+#    Bit phase / fragment policy (the reviewer Stage 2 F-1 2026-12-11; the project owner
+#      2026-12-11 17:34): bit_count resets at START (incl. Sr) AND
+#      STOP. Bits before the first START are fragment bits (unknown
+#      byte phase): their tVD instances are excluded from BOTH
+#      tVD;DAT and tVD;ACK report pools (the project owner ruled tVD;ACK
+#      2026-12-11; tVD;DAT exclusion CONFIRMED 2026-12-14 10:42
+#      — DAT/ACK classification itself is unreliable for
+#      fragment bits), kept in JSON instance_detail with
+#      fragment flag, exclusion reason and counts
+#      (fragment_excluded_count). Phase-independent items keep
+#      fragment instances. decode_bytes skips fragment bits.
+#      No START at all in the capture (the project owner 2026-12-14 10:42):
+#      tVD;DAT/tVD;ACK not computed (n/a + status_reason prompt
+#      to increase horizontal scale / capture window for a more
+#      complete waveform, na_code=no_start; same prompt when
+#      START exists but pool empty after fragment exclusion,
+#      na_code=fragment_only).
+#    (VnL/VnH removed 2026-12-10 14:26 by the project owner; no level-derived items.)
+#    Footnote [2] check: at the moment SDA ENTERS the indeterminate
+#    region, i.e. SDA rising @30% or SDA falling @70%, SCL must already
+#    be below 0.3*VDD. Event classification (START/STOP/Sr detection,
+#    bit counting, decode sampling) may keep using mid-level logic.
+#    Final judgment rule (worst-case single instance, the project owner 2026-12-10
+#    10:50, confirmed; replaces the B3 worst-line-median rule and the
+#    single-capture median rule):
+#    1. Each item's final measurement value, margin and Pass/Fail come
+#    from the SINGLE WORST INSTANCE in this single capture, i.e. the
+#    instance whose margin is smallest, compared across SDA and SCL.
+#    Margin is computed per instance with the original formula.
+#    2. The instance pool is all instances of the item in this capture,
+#    merged across both lines (for tr/tf, the union of both lines'
+#    edge instances). No line is selected first.
+#    3. fSCL instances are ONLY periods between consecutive BIT-CLOCK
+#    rising edges within the same transaction (9 clock pulses per
+#    byte: 8 data bits + ACK/NACK). A STOP-setup rising edge (the first
+#    SCL rising edge after a transaction's last byte's 9th clock; after
+#    it SCL stays HIGH and SDA rises to form STOP) is NOT a bit clock
+#    (UM10204 3.1.4/3.1.6: after NACK the controller generates STOP,
+#    not another clock pulse). fSCL and tHIGH instance pools EXCLUDE
+#    three kinds of non-clock intervals (an interval containing any of
+#    these events is excluded):
+#    (a) intervals spanning an idle gap between transactions (an interval
+#    containing a STOP or the next non-repeated START). An idle gap is
+#    not a clock period; without this exclusion fSCL would report the
+#    ~3.2 kHz idle period of Tek000.
+#    (b) intervals spanning a repeated START (Sr), i.e. an interval
+#    containing an Sr event (SDA falling while SCL is HIGH, mid-
+#    transaction). No clock pulse is generated during Sr: the interval
+#    is tSU;STA + tHD;STA (Table 11 tHD;STA condition: "After this
+#    period, the first clock pulse is generated") plus one normal SCL
+#    LOW; it is neither a clock period nor a clock HIGH period.
+#    (c) intervals ENDING at a STOP-setup rising edge: the last bit-
+#    clock rising edge of a transaction to the STOP-setup rising edge.
+#    tHIGH is unaffected by (c): the HIGH period after a STOP-setup
+#    rising edge contains a STOP event and is already excluded by (a).
+#    tLOW is unaffected: SCL is HIGH during Sr and STOP, so a LOW
+#    interval can never span them; the 9th clock's LOW phase (ending at
+#    a STOP-setup rising edge) is a genuine SCL LOW.
+#    (d) fSCL REPORT pool further excludes suspected clock-stretching
+#    intervals (the project owner, 2026-12-10 14:28, verified by the reviewer
+#    phase1-profile-verification-2026-12-10-fscl-stretch.md): an
+#    interval is excluded when its SCL LOW length > 1.3x that capture's
+#    tLOW median (existing suspected_stretch definition; LOW taken as
+#    first fall after the interval's start rise to the end rise).
+#    ONLY fSCL is excluded; tLOW (min-only, worst is the shortest LOW,
+#    value unchanged 2.391 us) and tHIGH (no stretch flag; stretching
+#    lengthens LOW, not HIGH) are NOT excluded. This is a REPORTING
+#    decision, NOT a spec requirement: UM10204 §3.1.9/§6.1 say
+#    stretching is allowed and the excluded periods ARE real clock
+#    periods. 1.3x is this project's heuristic threshold, not a UM10204
+#    definition. Excluded instances stay in the detailed JSON
+#    (suspected_stretch: true, excluded_from_fscl_report: true, plus
+#    LOW/median ratio); the result-table fSCL row notes the exclusion
+#    count; GUI detail shows the excluded list and the full-pool slowest
+#    (156.83/156.81 kHz, stretching evidence, not the judgment value).
+#    fSCL worst selection (the project owner, 2026-12-10 15:04): fSCL has ONLY a max
+#    limit in Table 11 (min 0 = no lower limit, not a real bound), so
+#    its worst instance is the FASTEST frequency in the post-exclusion
+#    pool — the generic margin rule, margin = max - value, smallest
+#    margin = largest frequency. This replaces the earlier slowest-
+#    frequency selection. Margin is max - value for the selected mode
+#    (Fm: 400 - value); Pass iff value <= max. fSCL remains the SOLE
+#    exception to the worst-case rule only in that its pool is the
+#    post-exclusion pool; its selection inside that pool is now the
+#    generic smallest-margin (fastest) instance.
+#    Expected after this change (verified from current JSONs before
+#    rerun): i2c_ALL 199.78 -> 207.34 kHz (n=33, margin 192.66),
+#    Tek000 199.76 -> 207.16 kHz (n=65, margin 192.84),
+#    Tek001 198.93 -> 207.32 kHz (n=10,371, margin 192.68),
+#    synth pass 200.00 kHz, synth fail 285.71 kHz; all still Pass
+#    except synth fail fSCL (285.71 < 400, still Pass — its fails are
+#    elsewhere), no flips in any real capture.
+#    If excluded share >~20% or post-exclusion n<10, warn in the
+#    run-report/JSON instead of reporting silently (the reviewer §5 R1).
+#    Implementation: build a CLASSIFIED SCL rising-edge list (each edge
+#    tagged bit-clock with byte/bit number, STOP-setup, or idle) - this
+#    is the measurement engine's PROTOCOL STRUCTURE layer, shared by
+#    all items; do not patch fSCL with more spans_idle marks.
+#    4. Tie-break: if two or more instances have exactly equal margin,
+#    take the one with the smaller measured value. Tie-break now applies
+#    at instance level. (For fSCL, margin = max - value, so equal margin
+#    means equal frequency and the tie-break is moot; the old
+#    "fSCL: smaller frequency" tie-break belonged to the superseded
+#    slowest-frequency selection and no longer applies.)
+#    5. An item with 0 instances is still n/a. For tBUF specifically
+#    (the project owner, 2026-12-10 14:26): tBUF needs a STOP followed by the next
+#    START inside the same capture. If the capture has no STOP -> next
+#    START pair, do NOT force a value: report n/a and PROMPT the user
+#    (e.g. "本次擷取未包含 STOP → 下一個 START，無法量測 tBUF，請延長
+#    擷取時間或擷取含兩次交易的波形後重新量測"). Record the reason in
+#    the detailed JSON (status_reason) and show the prompt in the GUI
+#    detail panel, not just "—".
+#    6. Median, per-line values and all instance values are still
+#    recorded in full in the detailed JSON and the GUI detail panel
+#    for reference, but they do not take part in the judgment. The
+#    result table shows the worst instance's value, and the Screenshot
+#    column shows that worst instance's zoom-in view.
+#    tLOW/tHIGH/fSCL are measured on SCL only.
+#    Result-table order (M3): the item list in this file is grouped by
+#    measurement class (A / A' / B-derived); the result table ALWAYS
+#    follows Table 11 order, with the template CSV as authoritative.
+#    Implementation must take limits from this file's three-mode tables,
+#    not only from the template's Fm values.
+#    Statistics (M4 — resolved by the project owner 2026-12-10 09:48): Phase 1 completes
+#    SINGLE-CAPTURE / offline-waveform analysis only. Statistics
+#    aggregation (repeated captures, min/max/mean, worst-case) is deferred
+#    to a future phase and is NOT part of Phase 1. The measurement value
+#    is the worst single instance from this single capture (see the
+#    final judgment rule above); Pass/Fail judges this capture.
+#    DUT characteristics (the project owner, 2026-12-10 10:04): the real-capture
+#    tf ≈ 2.0 ns (below the Fm min 18.18 ns) and tVD;DAT ≈ 1.250 us
+#    (above the Fm max 0.9 us) are DUT / bus characteristics, not
+#    measurement errors. They stay Fail in the result table and are
+#    reported as DUT features. Re-verify on Tek000_ALL.csv
+#    (example_waveforms/, 312500 samples, -250 us to +750 us, 1 ms span).
+# Result table (the project owner, 2026-12-10 09:40): format follows Table 11 order,
+#    columns: Item, Parameter, Mode, Min, Max, Measurement value, Margin,
+#    Unit, Pass/Fail, Screenshot (actual waveform measurement-status
+#    screenshot). Mode is chosen by the user (Sm / Fm / Fm+); the Min/Max
+#    shown are the limits for that selected mode only, not all three modes.
+#    Template: phase1-result-table-template.csv (Fm, VDD = 5 V).
+# VDD: current DUT VDD = 5.0 V (the project owner, 2026-12-10). Future software:
+#   VDD is entered by the user per measurement; VDD-dependent limits stay
+#   as formulas below, evaluated at the entered VDD. At VDD = 5 V the
+#   evaluated values are shown in the `at_5V` notes.
+# Measurement thresholds at VDD = 5 V: low 0.3*VDD = 1.5 V, high 0.7*VDD = 3.5 V.
+
+meta:
+  standard: UM10204 Rev. 7.0
+  standard_date: 2021-10-01
+  source_tables: "Table 11 only (p. 44); Figure 38 (p. 45) for cursor placement"
+  instrument: MSO46B BW-OPTION FW v2.28.19
+  channels: { CH1: "TPP1000 SCL", CH2: "TPP1000 SDA" }
+  modes: [Sm, Fm, Fm+]
+  thresholds: { low: "0.3*VDD", high: "0.7*VDD" }
+  vdd_current_dut: 5.0
+  vdd_unit: V
+  vdd_input: user_entered_per_measurement_in_future_software
+  status: frozen_table11_2026-12-10
+  frozen_by: "the reviewer verification 2026-12-10 (phase1-profile-verification-2026-12-10-table11.md): all 15 items' Sm/Fm/Fm+ limits correct; blockers B1-B4 applied by Muse 2026-12-10; no re-verification of numeric limits needed. Measurement procedure (statistics aggregation) NOT frozen — see M4 below."
+  revision_2026-12-10_b3: "B3 revised to worst-case margin 2026-12-10 10:04 by the project owner; verified by the reviewer 2026-12-10 (phase1-profile-verification-2026-12-10-b3-worstcase.md), passed, no blockers; tie-break and median-level selection clarified same day per the reviewer S1-S2."
+  revision_2026-12-10_anchors_worstcase: "Anchors corrected to Figure 38 0.3/0.7xVDD per item and final judgment changed to worst single instance, 2026-12-10, verified by the reviewer (phase1-profile-verification-2026-12-10-anchors-worstcase.md): 9 items mismatched (mid 0.5xVDD timing), 6 matched; worst-instance rule replaces B3 worst-line-median and single-capture median rules; fSCL/tHIGH exclude idle gaps."
+  revision_2026-12-10_fscl_sr: "fSCL/tHIGH instance pools also exclude intervals spanning a repeated START (Sr), 2026-12-10, verified by the reviewer (phase1-profile-verification-2026-12-10-fscl-sr.md): the Sr interval is tSU;STA + tHD;STA, not a clock period (Table 11 tHD;STA condition: 'After this period, the first clock pulse is generated'); fixes fSCL reporting 133.4 kHz from the Sr interval."
+  revision_2026-12-10_fscl_stop: "fSCL instances redefined as periods between consecutive BIT-CLOCK rising edges within the same transaction; intervals ending at a STOP-setup rising edge excluded, 2026-12-10, verified by the reviewer (phase1-profile-verification-2026-12-10-fscl-stop.md): the STOP-setup edge is not a clock pulse (UM10204 3.1.4/3.1.6); same structural defect as idle (3.225 kHz) and Sr (133.4 kHz) errors, fixed at the root by a classified rising-edge list (protocol structure layer)."
+  revision_2026-12-10_fscl_fastest: "fSCL worst changed from slowest to FASTEST post-exclusion frequency, 2026-12-10 15:04, decided by the project owner: Table 11 fSCL has only a max limit (min 0 = no lower limit), so worst = fastest = generic smallest-margin instance, margin = max - value. Expected i2c_ALL 207.34 kHz, Tek000 207.16 kHz, Tek001 207.32 kHz, all Pass, no flips; the reviewer verification requested in parallel."
+  revision_2026-12-10_fscl_stretch: "fSCL report pool excludes suspected clock-stretching intervals (SCL LOW > 1.3x that capture's tLOW median), 2026-12-10, decided by the project owner and verified by the reviewer (phase1-profile-verification-2026-12-10-fscl-stretch.md): fSCL-only exclusion, reporting decision not a spec requirement (UM10204 3.1.9/6.1: stretching is allowed); excluded instances retained in JSON with exclusion flag and LOW/median ratio; result table notes exclusion count. Expected Tek000 fSCL 156.83 -> 199.76 kHz (n=70->65), i2c_ALL 156.81 -> 199.78 kHz (n=35->33), both Pass, no flips."
+  revision_2026-12-10_vnl_vnh_removed: "VnL/VnH REMOVED 2026-12-10 14:26 by the project owner: their derivation needs Cb consideration, removed to avoid controversy. Phase 1 now 13 items; exclusions are Cb + VnL + VnH. Remaining 13 items' limits unchanged (the reviewer Table 11 verification still stands for them)."
+  revision_2026-12-10_tbuf_prompt: "tBUF n/a rule 2026-12-10 14:26 by the project owner: if the capture has no STOP -> next START pair, report n/a and prompt the user, do not force a value. See judgment rule 5."
+
+# Table 11, waveform-measurable timing items — 13 items in Phase 1.
+# A-native (scope native measurement): fSCL, tLOW, tHIGH, tr, tf.
+# A' (waveform capture + Python post-processing; scope-native Setup/Hold
+# definitions differ from I2C, do not judge from scope-native values):
+# tHD;STA, tSU;STA, tSU;DAT, tHD;DAT, tSU;STO, tBUF, tVD;DAT, tVD;ACK.
+# VnL/VnH removed 2026-12-10 14:26 (see Table11_excluded below).
+Table11_waveform_items:
+  - item: fSCL
+    unit: kHz
+    cursor: "SCL period, rising edge to next rising edge (1/fSCL in Figure 38)"
+    Sm: { min: 0, max: 100 }
+    Fm: { min: 0, max: 400 }
+    Fm+: { min: 0, max: 1000 }
+  - item: tLOW
+    unit: us
+    cursor: "SCL LOW period, falling edge to next rising edge"
+    Sm: { min: 4.7 }
+    Fm: { min: 1.3 }
+    Fm+: { min: 0.5 }
+  - item: tHIGH
+    unit: us
+    cursor: "SCL HIGH period, rising edge to next falling edge"
+    Sm: { min: 4.0 }
+    Fm: { min: 0.6 }
+    Fm+: { min: 0.26 }
+  - item: tr
+    unit: ns
+    cursor: "SDA and SCL rise, 0.3*VDD to 0.7*VDD crossing"
+    Sm: { max: 1000 }
+    Fm: { min: 20, max: 300 }
+    Fm+: { max: 120 }
+  - item: tf
+    unit: ns
+    cursor: "SDA and SCL fall, 0.7*VDD to 0.3*VDD crossing"
+    Sm: { max: 300 }
+    Fm: { min: "20*(VDD/5.5)", max: 300 }
+    Fm+: { min: "20*(VDD/5.5)", max: 120 }
+    at_5V: "Fm/Fm+ min 18.1818... ns (20 x 5/5.5); 18.18 ns in the template is a display value only — compute from the formula (B2)"
+  - item: tHD;STA
+    unit: us
+    cursor: "SDA falling edge (START) to SCL falling edge (first clock pulse)"
+    Sm: { min: 4.0 }
+    Fm: { min: 0.6 }
+    Fm+: { min: 0.26 }
+  - item: tSU;STA
+    unit: us
+    cursor: "SCL rising edge -> SDA falling edge (repeated START Sr) (B4)"
+    Sm: { min: 4.7 }
+    Fm: { min: 0.6 }
+    Fm+: { min: 0.26 }
+  - item: tSU;DAT
+    unit: ns
+    cursor: "SDA transition to SCL rising edge"
+    Sm: { min: 250 }
+    Fm: { min: 100 }
+    Fm+: { min: 50 }
+  - item: tHD;DAT
+    unit: us
+    cursor: "SCL falling edge -> SDA transition (B4)"
+    note: "I2C-device row: >=0 all modes, measured from SCL falling edge (Table 11 footnote [1]). CBUS-compatible controller row is Sm-only >=5.0 us — do not apply to I2C devices. Footnote [3]: conditional max 3.45 us (Sm) / 0.9 us (Fm) only if the device does not stretch tLOW; not a pass/fail limit. (M1) That conditional max must also be less than the max of tVD;DAT or tVD;ACK minus a transition time, and Fm+ has NO footnote [3] conditional max. (M2) Footnote [2] premise: SCL must drop below 0.3*VDD before SDA may enter the 0.3-0.7*VDD indeterminate region; this is a precondition for tHD;DAT / tSU;DAT measurement validity."
+    Sm: { min: 0 }
+    Fm: { min: 0 }
+    Fm+: { min: 0 }
+  - item: tSU;STO
+    unit: us
+    cursor: "SCL rising edge to SDA rising edge (STOP P)"
+    Sm: { min: 4.0 }
+    Fm: { min: 0.6 }
+    Fm+: { min: 0.26 }
+  - item: tBUF
+    unit: us
+    cursor: "SDA rising edge (STOP P) to SDA falling edge (next START S)"
+    Sm: { min: 4.7 }
+    Fm: { min: 1.3 }
+    Fm+: { min: 0.5 }
+  - item: tVD;DAT
+    unit: us
+    cursor: "SCL falling edge (LOW) to SDA output valid, worse of HIGH/LOW (footnote [10])"
+    note: "Handover rule (the reviewer F-1, 2026-12-11): take the worst valid point among ALL SDA transitions in the window, not the first transition. A bit with no SDA transition produces no instance."
+    Sm: { max: 3.45 }
+    Fm: { max: 0.9 }
+    Fm+: { max: 0.45 }
+  - item: tVD;ACK
+    unit: us
+    cursor: "SCL falling edge (LOW, 9th clock) to SDA ACK output, worse of HIGH/LOW (footnote [11])"
+    note: "ACK-only pool (the project owner 2026-12-11): NACK instances excluded (no acknowledgement signal, footnote [11] + UM10204 §3.1.6); excluded instances stay in JSON with excluded_from_tvdack_report and the count is noted. Handover rule as tVD;DAT (the reviewer F-1). Fragment instances (bits before first START) also excluded (the project owner 2026-12-11 17:34), same for tVD;DAT. Empty ACK pool -> n/a with a prompt."
+    Sm: { max: 3.45 }
+    Fm: { max: 0.9 }
+    Fm+: { max: 0.45 }
+
+# Table 11 rows NOT in the Phase 1 scope:
+Table11_excluded:
+  - item: Cb
+    reason: "Excluded by the project owner 2026-12-10. Capacitive load per bus line: Sm/Fm max 400 pF, Fm+ max 550 pF. Not measurable from a waveform alone; needs calculation/fixture."
+  - item: VnL
+    reason: "Removed by the project owner 2026-12-10 14:26. Noise margin at the LOW level (0.1*VDD min; 0.5 V at 5 V). Derivation needs Cb consideration; removed to avoid controversy."
+  - item: VnH
+    reason: "Removed by the project owner 2026-12-10 14:26. Noise margin at the HIGH level (0.2*VDD min; 1.0 V at 5 V). Derivation needs Cb consideration; removed to avoid controversy."
+
+# Items from the earlier 14-item draft that fall OUT under Table-11-only scope:
+Out_of_scope_Table10:
+  - item: VOL
+    reason: "Table 10, not Table 11. At VDD = 5 V (>2 V) it would have been VOL1 0-0.4 V, so the earlier VDD-dependent VOL2 concern does not apply at 5 V. Out of Phase 1 under Table-11-only scope."
+  - item: tof
+    reason: "Table 10 output fall time, distinct from bus tf. Bus probe measures tf, not tof."
+  - item: tSP
+    reason: "Table 10 spike-suppression pulse width (Fm/Fm+ 0-50 ns). Shown as a marker in Figure 38 but not a Table 11 row; not in Phase 1."
+
+# Still open:
+#   1. Waveform source (resolved 2026-12-10 09:48): real waveforms in
+#      files/example_waveforms/ — i2c_ALL.csv (TIME,CH1,CH2, 156,250 pts)
+#      is the primary input, CH1 == scl.csv and CH2 == sda.csv exactly.
+#      sda.csv was re-uploaded as true CH2 data (md5 differs from scl.csv).
+#      Phase 1 = single-capture analysis of this offline waveform; statistics
+#      deferred to a future phase (see M4 above).
+#   2. Cursor implementation (SCPI) to be checked against the Programmer Manual.
