@@ -1,6 +1,8 @@
 # i2c-mso-measurement
 
-I2C 電氣量測工具：在 Tektronix MSO 示波器上擷取 SCL/SDA 波形，依 NXP UM10204 Rev. 7.0 Table 11 量測 13 項電氣參數，給出 worst-case 判定、波形錨點標記與協定解碼。含離線量測引擎、即時擷取（SCPI over VISA）與 tkinter GUI。
+**中文**：I2C 電氣量測自動化工具，在 Tektronix MSO 示波器上擷取 SCL/SDA 波形，依 NXP UM10204 Table 11 量測 13 項電氣參數並給出 worst-case 判定。含 tkinter GUI（Figure 38 波形預覽、錨點標記、decode 全文搜尋）與離線量測引擎，以 Python/PyVISA 透過 SCPI 即時擷取。
+
+**English**: Automated I2C electrical measurement on Tektronix MSO oscilloscopes — captures SCL/SDA waveforms and evaluates the 13 UM10204 Table 11 parameters with worst-case judgment. Includes a tkinter GUI (Figure 38 waveform preview, anchor markers, decode full-text search) and an offline measurement engine, with live capture over SCPI via Python/PyVISA.
 
 進度與量測規則紀錄見 [SKILL.md](SKILL.md)。
 

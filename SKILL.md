@@ -7,6 +7,8 @@ description: I2C electrical measurement on Tektronix MSO oscilloscopes per UM102
 
 最後更新：2026-12-18（對應 GUI v24）。安裝與執行見 [README.md](README.md)。
 
+> 中文：Tektronix MSO 上的 I2C 電氣量測自動化——UM10204 Table 11 十三項 worst-case 判定、GUI＋decode 搜尋、Python/PyVISA 即時擷取。English: Automated I2C electrical measurement on Tektronix MSO oscilloscopes — 13 UM10204 Table 11 parameters with worst-case judgment, GUI with decode search, live capture via Python/PyVISA.
+
 ## 進度
 
 ### Phase 1 — 離線量測引擎（完成）
