@@ -23,8 +23,16 @@ from instrument import (cmd_setup_i2c_condition_trigger,
                         I2C_TRIGGER_CONDITIONS)
 from live_measure import measure_live
 
-I2C_ALL = os.path.join(_GOAL, "files", "example_waveforms",
-                       "i2c_ALL.csv")
+# The public repo ships no real example captures: generic
+# offline/FakeSession tests fall back to the synthetic fixture
+# (fixtures/synth_i2c.csv, see fixtures/make_synth_i2c.py) when the
+# real capture is absent.  Tests asserting exact real-capture
+# (golden) values gate on HAS_REAL_* and skip instead.
+FIXTURE = os.path.join(_HERE, "fixtures", "synth_i2c.csv")
+REAL_I2C_ALL = os.path.join(_GOAL, "files", "example_waveforms",
+                            "i2c_ALL.csv")
+HAS_REAL_I2C_ALL = os.path.isfile(REAL_I2C_ALL)
+I2C_ALL = REAL_I2C_ALL if HAS_REAL_I2C_ALL else FIXTURE
 
 
 class TestTriggerResolve(unittest.TestCase):
@@ -314,9 +322,12 @@ class TestAnchorsScaleDecode(unittest.TestCase):
         addr = next(m for m in marks if m["label"] == "0x50 W")
         self.assertTrue(addr["show_label"])
         # Full-capture density: byte labels suppressed, marks
-        # still bounded (no smear).
+        # still bounded (no smear).  Width scales with the capture
+        # span so the px/us density matches the real 500 us capture
+        # at 200 px (the synthetic fixture spans ~192 us).
+        dense_width = max(40, int(200 * (full[1] - full[0]) / 500.0))
         dense = gui_model.decode_marks(
-            out["detail"], full[0], full[1], 200)
+            out["detail"], full[0], full[1], dense_width)
         self.assertTrue(all(
             not m.get("show_label") for m in dense
             if m["kind"] in ("addr", "data")))
@@ -638,8 +649,10 @@ class TestFigure38LaneOrder(unittest.TestCase):
             plt.close(fig)
 
 
-TEK000 = os.path.join(_GOAL, "files", "example_waveforms",
-                      "Tek000_ALL.csv")
+REAL_TEK000 = os.path.join(_GOAL, "files", "example_waveforms",
+                           "Tek000_ALL.csv")
+HAS_REAL_TEK000 = os.path.isfile(REAL_TEK000)
+TEK000 = REAL_TEK000 if HAS_REAL_TEK000 else FIXTURE
 
 
 class TestDecodeDrawerModel(unittest.TestCase):
@@ -778,8 +791,6 @@ class TestDecodeDrawerModel(unittest.TestCase):
         self.assertIn('"<<TreeviewSelect>>", on_decode_select', src)
 
 
-@unittest.skipUnless(os.path.isfile(TEK000),
-                     "example capture absent")
 class TestDecodeDrawerWiring(unittest.TestCase):
     """Gap 1 (live passthrough) + gap 2 (offline build) with the
     preflight acceptance numbers (2026-12-17)."""
@@ -799,6 +810,10 @@ class TestDecodeDrawerWiring(unittest.TestCase):
     def tearDownClass(cls):
         cls._tmp.cleanup()
 
+    @unittest.skipUnless(
+        HAS_REAL_TEK000,
+        "real Tek000 capture absent (golden two-packet decode "
+        "table; not shipped in the public repo)")
     def test_offline_builds_decode_table_tek000(self):
         import decode_table
         rows = self.out["decode_table"]
@@ -869,7 +884,9 @@ class TestDecodeDrawerWiring(unittest.TestCase):
         rows = self.gui_app._live_decode_table(
             {"results": self.out["results"],
              "detail": self.out["detail"]})
-        self.assertEqual(len(rows), 2)
+        # Tek000 has 2 packets; the synthetic fixture standing in
+        # for it in the public repo has 1.
+        self.assertEqual(len(rows), 2 if HAS_REAL_TEK000 else 1)
         self.assertTrue(all(
             r["scope_cross_check"] == "not_checked" for r in rows))
 

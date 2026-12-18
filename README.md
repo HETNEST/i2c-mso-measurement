@@ -66,7 +66,11 @@ cd phase2
 python -m unittest discover -s tests
 ```
 
-270 項（部分需 tm_data_types 或參考檔案，缺時自動 skip）。注意：本公開副本未含範例波形與 golden 產出，依賴它們的測試會 error；完整環境（範例波形＋golden 齊備）270 項全過。
+共 270 項。新 clone（本公開副本未含真實範例波形與 golden 產出）預期全綠：`OK (skipped=22)`，即 248 項 pass、22 項 skip（2026-12-18 以 Python 3.12 實測，約 1 分鐘）。
+
+- 通用離線／FakeSession 測試在真實波形缺席時自動改用合成 fixture `phase2/tests/fixtures/synth_i2c.csv`（A0 17 Sr A1 3E NACK 交易，產生器 `make_synth_i2c.py` 同目錄），覆蓋不縮水。
+- 22 項 skip 為 golden 專屬測試（真實擷取的 exact 值、Phase 1 golden 比對、真實 event table、跨擷取統計等）與缺參考檔案／tm_data_types 者；每項 skip 都註明原因，不會 error。
+- 完整開發環境（真實波形＋golden＋參考檔案齊備）預期 270 項全過；tm_data_types 缺席時相關測試 skip。
 
 ## 支援機型與授權需求
 
@@ -78,7 +82,7 @@ python -m unittest discover -s tests
 
 ```text
 phase1/   離線量測引擎 i2c_phase1.py、凍結 profile（phase1-profile-draft.yaml）、結果表模板
-phase2/   即時擷取、GUI（gui_app.py/gui_model.py）、decode table、HTML 報告、tests/
+phase2/   即時擷取、GUI（gui_app.py/gui_model.py）、decode table、HTML 報告、tests/（含 fixtures/ 合成波形）
 SKILL.md  進度紀錄與量測規則（給 AI agent / 維護者）
 ```
 

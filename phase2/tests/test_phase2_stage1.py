@@ -50,8 +50,32 @@ from run_live import (run_offline, compare_with_golden, CAPTURES,
                       finish_live_run, live_run_stem)
 
 FILES = os.path.join(_GOAL, "files")
-I2C_ALL = os.path.join(FILES, "example_waveforms", "i2c_ALL.csv")
-TEK000 = os.path.join(FILES, "example_waveforms", "Tek000_ALL.csv")
+# The public repo ships no real example captures: generic
+# offline/FakeSession tests fall back to the synthetic fixture
+# (fixtures/synth_i2c.csv, see fixtures/make_synth_i2c.py) when the
+# real capture is absent.  Tests asserting exact real-capture
+# (golden) values gate on HAS_REAL_* and skip instead.
+FIXTURE = os.path.join(_HERE, "fixtures", "synth_i2c.csv")
+REAL_I2C_ALL = os.path.join(FILES, "example_waveforms", "i2c_ALL.csv")
+HAS_REAL_I2C_ALL = os.path.isfile(REAL_I2C_ALL)
+I2C_ALL = REAL_I2C_ALL if HAS_REAL_I2C_ALL else FIXTURE
+REAL_TEK000 = os.path.join(FILES, "example_waveforms", "Tek000_ALL.csv")
+HAS_REAL_TEK000 = os.path.isfile(REAL_TEK000)
+TEK000 = REAL_TEK000 if HAS_REAL_TEK000 else FIXTURE
+REAL_TEK001 = os.path.join(FILES, "example_waveforms", "Tek001_ALL.csv")
+HAS_REAL_TEK001 = os.path.isfile(REAL_TEK001)
+# Phase 1 golden outputs (not shipped in the public repo either).
+GOLDEN_REAL_CSV = os.path.join(_GOAL, "phase1", "output",
+                               "real_result.csv")
+HAS_GOLDEN_REAL = HAS_REAL_I2C_ALL and os.path.isfile(GOLDEN_REAL_CSV)
+GOLDEN_JSONS = [
+    os.path.join(_GOAL, "phase1", "output", "real_measurements.json"),
+    os.path.join(_GOAL, "phase1", "output", "tek000",
+                 "tek000_measurements.json"),
+    os.path.join(_GOAL, "phase1", "output", "tek001",
+                 "tek001_measurements.json"),
+]
+HAS_GOLDEN_JSONS = all(os.path.isfile(p) for p in GOLDEN_JSONS)
 
 
 class TestIEEEBlock(unittest.TestCase):
@@ -272,6 +296,10 @@ class TestFakeSessionRoundTrip(unittest.TestCase):
 
 
 class TestStage1Flow(unittest.TestCase):
+    @unittest.skipUnless(
+        HAS_GOLDEN_REAL,
+        "real i2c_ALL capture + Phase 1 golden not shipped in the "
+        "public repo (golden value-for-value comparison)")
     def test_i2c_all_matches_phase1_golden(self):
         """Stage 1 flow (FakeSession) + unchanged Phase 1 engine must
         reproduce the Phase 1 golden result CSV value-for-value."""
@@ -848,10 +876,12 @@ class TestBusTriggerS1Regression(unittest.TestCase):
                 "live_i2c_ALL", tmp, results, detail, items, "Fm",
                 live_meta, flow.log.to_dict(),
                 worst_traceability_stub(results, detail))
-            golden = os.path.join(_GOAL, "phase1", "output",
-                                  "real_result.csv")
-            n_eq, n_diff, diffs = compare_with_golden(csv_out, golden)
-            self.assertEqual((n_eq, n_diff), (13, 0), diffs)
+            # Golden value-for-value check only where the real
+            # capture + Phase 1 golden exist (not in public repo).
+            if HAS_GOLDEN_REAL:
+                n_eq, n_diff, diffs = compare_with_golden(
+                    csv_out, GOLDEN_REAL_CSV)
+                self.assertEqual((n_eq, n_diff), (13, 0), diffs)
 
     def test_step10_records_actual_record_length(self):
         """Step 10 reads back the actual HORizontal:RECOrdlength? /
@@ -1260,11 +1290,10 @@ class TestLivePathFinish(unittest.TestCase):
             self.assertIn(res["csv"], out)
             self.assertIn(res["json"], out)
             self.assertIn(res["waveform"], out)
-            golden = os.path.join(_GOAL, "phase1", "output",
-                                  "real_result.csv")
-            n_eq, n_diff, diffs = compare_with_golden(res["csv"],
-                                                       golden)
-            self.assertEqual((n_eq, n_diff), (13, 0), diffs)
+            if HAS_GOLDEN_REAL:
+                n_eq, n_diff, diffs = compare_with_golden(
+                    res["csv"], GOLDEN_REAL_CSV)
+                self.assertEqual((n_eq, n_diff), (13, 0), diffs)
             with open(res["json"], encoding="utf-8") as f:
                 payload = json.load(f)
             self.assertEqual(payload["live_meta"]["source"],
@@ -1438,13 +1467,17 @@ print("SUMMARY=%r" % (res["summary"],))
         shipped copies in phase1/ — byte-identical, enforced here
         so the two can never silently drift (run-report §25).
         Skipped where files/ does not exist (PC package layout)."""
+        missing_canonical = []
         for name in ("phase1-profile-draft.yaml",
                      "phase1-result-table-template.csv"):
             canonical = os.path.join(FILES, name)
             shipped = os.path.join(_GOAL, "phase1", name)
-            if not os.path.isfile(canonical):
-                self.skipTest("no files/ canonical for %s" % name)
+            # The shipped copy must exist in every layout (incl.
+            # the public repo, which has no files/ canonical).
             self.assertTrue(os.path.isfile(shipped), shipped)
+            if not os.path.isfile(canonical):
+                missing_canonical.append(name)
+                continue
             with open(canonical, "rb") as f:
                 want = hashlib.md5(f.read()).hexdigest()
             with open(shipped, "rb") as f:
@@ -1452,6 +1485,11 @@ print("SUMMARY=%r" % (res["summary"],))
             self.assertEqual(got, want,
                              "%s: phase1/ shipped copy drifted from "
                              "files/ canonical — re-copy it" % name)
+        if missing_canonical:
+            self.skipTest(
+                "no files/ canonical for %s (public repo / PC "
+                "package layout; shipped copies verified present)"
+                % ", ".join(missing_canonical))
 
     def test_profile_candidates_order(self):
         """Resolution order: phase1/ (package) -> ../files."""
@@ -1586,6 +1624,7 @@ class TestTvdAckNackExclusion(unittest.TestCase):
                 "tSU_STO": 1000, "tBUF": 2000, "Vlow": 0.2, "Vhigh": 4.9,
                 "bytes": [0xA0, 0x17, 0xA1, 0x3E]}
 
+    @unittest.skipUnless(HAS_REAL_TEK000, "real Tek000 capture absent (golden tVD;ACK values; not shipped in the public repo)")
     def test_tek000_ack_only_worst(self):
         """Tek000: old worst 1.584 us was a NACK instance (packet
         0x79) — excluded; new worst is an ACK instance, Pass."""
@@ -1608,6 +1647,7 @@ class TestTvdAckNackExclusion(unittest.TestCase):
                             if d.get("excluded_from_tvdack_report")
                             is not True))
 
+    @unittest.skipUnless(HAS_REAL_I2C_ALL, "real i2c_ALL capture absent (golden tVD;ACK values; not shipped in the public repo)")
     def test_i2c_all_ack_only_worst(self):
         """i2c_ALL: old worst 0.437 us was NACK; new worst 0.118 us
         ACK (still Pass, value changed)."""
@@ -1619,6 +1659,7 @@ class TestTvdAckNackExclusion(unittest.TestCase):
         self.assertEqual(r["n_full_pool"], 3)
         self.assertEqual(r["excluded_count"], 1)
 
+    @unittest.skipUnless(HAS_REAL_TEK001, "real Tek001 capture absent (golden tVD;ACK values; not shipped in the public repo)")
     def test_tek001_ack_only_worst(self):
         """Tek001: old worst 1.614 us (NACK, 272 over max) excluded;
         ACK-only worst is 1.262 us, Fail — NOT the 0.498 us first-
@@ -1649,6 +1690,7 @@ class TestTvdAckNackExclusion(unittest.TestCase):
         self.assertAlmostEqual(worst["first_value"], 0.4359, places=3)
         self.assertAlmostEqual(worst["t0_us"], -59321.75, places=1)
 
+    @unittest.skipUnless(HAS_REAL_I2C_ALL and HAS_REAL_TEK000 and HAS_REAL_TEK001, "real captures absent (golden tVD;DAT handover values; not shipped in the public repo)")
     def test_tvd_dat_handover_worst_valid_point(self):
         """tVD;DAT has the same F-1 handover-window issue (first bit
         after ACK: ACK release rising, then data drive falling).
@@ -1746,6 +1788,10 @@ class TestStatisticsD1(unittest.TestCase):
         # n=1: std must be None (TC-STA-04), never 0.0.
         self.assertIsNone(stats["tBUF"]["std"])
 
+    @unittest.skipUnless(
+        HAS_GOLDEN_JSONS,
+        "Phase 1 golden JSONs for the three real captures not "
+        "shipped in the public repo")
     def test_aggregate_golden_jsons(self):
         """Aggregator on the real three captures (golden JSONs)."""
         caps = []

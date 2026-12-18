@@ -51,7 +51,15 @@ from waveform_fetch import (fetch_both_channels, fetch_channel,
                             preflight_sources)
 
 FILES = os.path.join(_GOAL, "files")
-I2C_ALL = os.path.join(FILES, "example_waveforms", "i2c_ALL.csv")
+# The public repo ships no real example captures: generic
+# offline/FakeSession tests fall back to the synthetic fixture
+# (fixtures/synth_i2c.csv, see fixtures/make_synth_i2c.py) when the
+# real capture is absent.  Tests asserting exact real-capture
+# (golden) values gate on HAS_REAL_* and skip instead.
+FIXTURE = os.path.join(_HERE, "fixtures", "synth_i2c.csv")
+REAL_I2C_ALL = os.path.join(FILES, "example_waveforms", "i2c_ALL.csv")
+HAS_REAL_I2C_ALL = os.path.isfile(REAL_I2C_ALL)
+I2C_ALL = REAL_I2C_ALL if HAS_REAL_I2C_ALL else FIXTURE
 
 
 def _load_csv(path):

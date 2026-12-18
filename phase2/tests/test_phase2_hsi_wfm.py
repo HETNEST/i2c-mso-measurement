@@ -58,8 +58,18 @@ except ImportError:
     HAS_TM_DATA_TYPES = False
 
 FILES = os.path.join(_GOAL, "files")
-I2C_ALL = os.path.join(FILES, "example_waveforms", "i2c_ALL.csv")
-TEK000 = os.path.join(FILES, "example_waveforms", "Tek000_ALL.csv")
+# The public repo ships no real example captures: generic
+# offline/FakeSession tests fall back to the synthetic fixture
+# (fixtures/synth_i2c.csv, see fixtures/make_synth_i2c.py) when the
+# real capture is absent.  Tests asserting exact real-capture
+# (golden) values gate on HAS_REAL_* and skip instead.
+FIXTURE = os.path.join(_HERE, "fixtures", "synth_i2c.csv")
+REAL_I2C_ALL = os.path.join(FILES, "example_waveforms", "i2c_ALL.csv")
+HAS_REAL_I2C_ALL = os.path.isfile(REAL_I2C_ALL)
+I2C_ALL = REAL_I2C_ALL if HAS_REAL_I2C_ALL else FIXTURE
+REAL_TEK000 = os.path.join(FILES, "example_waveforms", "Tek000_ALL.csv")
+HAS_REAL_TEK000 = os.path.isfile(REAL_TEK000)
+TEK000 = REAL_TEK000 if HAS_REAL_TEK000 else FIXTURE
 SINE_WFM = os.path.join(
     FILES, "reference-repos", "TekHSI", "examples", "sample_waveforms",
     "test_sine.wfm")
@@ -169,8 +179,12 @@ class TestHSIFetch(unittest.TestCase):
         # Tek000 is (11, 2, 0) since the tVD;ACK ACK-only rule
         # (the project owner 2026-12-11 11:23): the old NACK worst failed, the
         # ACK-only worst passes.
+        # Without the real Tek000, TEK000 is the synthetic fixture
+        # (10/2/1 like i2c_ALL); the HSI-vs-CURVe? equality below
+        # is the point of the test either way.
+        tek000_expected = (11, 2, 0) if HAS_REAL_TEK000 else (10, 2, 1)
         for csv_path, expected in ((I2C_ALL, (10, 2, 1)),
-                                   (TEK000, (11, 2, 0))):
+                                   (TEK000, tek000_expected)):
             (t, scl, sda), (t_c, ch_c), (t_h, ch_h, pre_h, w_h) = \
                 self._both_paths(csv_path)
             # Same voltages within the 16-bit CURVe? round-trip

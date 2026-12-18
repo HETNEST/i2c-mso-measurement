@@ -29,7 +29,7 @@ description: I2C electrical measurement on Tektronix MSO oscilloscopes per UM102
 - Decode 搜尋抽屜（v24）：結果頁波形預覽下方可收合抽屜，decode table 全文搜尋（token AND）、即時過濾、點命中列波形跳到該封包；live 與 offline 兩路徑皆建表。
 - 離線匯入：合併 CSV 單檔；單通道 CSV/WFM 成對匯入（選任一通道自動配對另一通道，檔名無通道資訊時詢問不猜，時間軸不一致報錯）。
 - HTML 報告、跨擷取統計（平均/標準差/最大/最小）、worst 實例溯源到封包位址與資料、10-bit 觸發與解碼（合成離線驗證）。
-- 測試：`phase2/tests/` 共 270 項。
+- 測試：`phase2/tests/` 共 270 項。公開副本新 clone 預期 `OK (skipped=22)`（248 pass）：通用離線／FakeSession 測試在真實波形缺席時 fallback 到合成 fixture `phase2/tests/fixtures/synth_i2c.csv`（A0 17 Sr A1 3E NACK、10 Pass/2 Fail/1 n/a，產生器同目錄 `make_synth_i2c.py`）；golden 專屬測試（exact 真實值、Phase 1 golden、真實 event table、跨擷取統計）以 skipUnless 跳過並註明原因，不 error。
 
 剩餘佇列：
 
