@@ -1,0 +1,14 @@
+Item,Parameter,Mode,Min,Max,Measurement value,Margin,Unit,Pass/Fail,Screenshot
+fSCL,SCL clock frequency,Fm,0,400,207.3,192.7,kHz,Pass,real_zoom_fSCL.png
+tHD;STA,hold time (repeated) START condition,Fm,0.600,—,2.498,1.898,us,Pass,real_zoom_tHD;STA.png
+tLOW,LOW period of the SCL clock,Fm,1.300,—,2.391,1.091,us,Pass,real_zoom_tLOW.png
+tHIGH,HIGH period of the SCL clock,Fm,0.600,—,2.190,1.590,us,Pass,real_zoom_tHIGH.png
+tSU;STA,set-up time for a repeated START condition,Fm,0.600,—,2.198,1.598,us,Pass,real_zoom_tSU;STA.png
+tHD;DAT,data hold time (I2C-bus devices),Fm,0.000,—,0.118,0.118,us,Pass,real_zoom_tHD;DAT.png
+tSU;DAT,data set-up time,Fm,100.00,—,1234.2,1134.2,ns,Pass,real_zoom_tSU;DAT.png
+tr,rise time of both SDA and SCL signals,Fm,20.00,300.00,280.9,19.1,ns,Pass,real_zoom_tr.png
+tf,fall time of both SDA and SCL signals,Fm,18.18,300.00,1.5,-16.7,ns,Fail,real_zoom_tf.png
+tSU;STO,set-up time for STOP condition,Fm,0.600,—,2.510,1.910,us,Pass,real_zoom_tSU;STO.png
+tBUF,bus free time between a STOP and START condition,Fm,1.300,—,n/a,n/a,us,n/a,real_waveform.png
+tVD;DAT,data valid time,Fm,—,0.900,2.076,-1.176,us,Fail,real_zoom_tVD;DAT.png
+tVD;ACK,data valid acknowledge time,Fm,—,0.900,0.118,0.782,us,Pass,real_zoom_tVD;ACK.png

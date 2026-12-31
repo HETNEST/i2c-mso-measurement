@@ -1,0 +1,14 @@
+Item,Parameter,Mode,Min,Max,Measurement value,Margin,Unit,Pass/Fail,Screenshot
+fSCL,SCL clock frequency,Fm,0,400,207.2,192.8,kHz,Pass,tek000_zoom_fSCL.png
+tHD;STA,hold time (repeated) START condition,Fm,0.600,—,2.498,1.898,us,Pass,tek000_zoom_tHD;STA.png
+tLOW,LOW period of the SCL clock,Fm,1.300,—,2.395,1.095,us,Pass,tek000_zoom_tLOW.png
+tHIGH,HIGH period of the SCL clock,Fm,0.600,—,2.195,1.595,us,Pass,tek000_zoom_tHIGH.png
+tSU;STA,set-up time for a repeated START condition,Fm,0.600,—,2.201,1.601,us,Pass,tek000_zoom_tSU;STA.png
+tHD;DAT,data hold time (I2C-bus devices),Fm,0.000,—,0.116,0.116,us,Pass,tek000_zoom_tHD;DAT.png
+tSU;DAT,data set-up time,Fm,100.00,—,1233.4,1133.4,ns,Pass,tek000_zoom_tSU;DAT.png
+tr,rise time of both SDA and SCL signals,Fm,20.00,300.00,277.6,22.4,ns,Pass,tek000_zoom_tr.png
+tf,fall time of both SDA and SCL signals,Fm,18.18,300.00,1.4,-16.8,ns,Fail,tek000_zoom_tf.png
+tSU;STO,set-up time for STOP condition,Fm,0.600,—,2.507,1.907,us,Pass,tek000_zoom_tSU;STO.png
+tBUF,bus free time between a STOP and START condition,Fm,1.300,—,302.127,300.827,us,Pass,tek000_zoom_tBUF.png
+tVD;DAT,data valid time,Fm,—,0.900,2.125,-1.225,us,Fail,tek000_zoom_tVD;DAT.png
+tVD;ACK,data valid acknowledge time,Fm,—,0.900,0.118,0.782,us,Pass,tek000_zoom_tVD;ACK.png

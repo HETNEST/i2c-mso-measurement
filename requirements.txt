@@ -1,0 +1,8 @@
+# I2C/SMBus electrical measurement — runtime dependencies
+# Core (GUI + measurement + reports):
+numpy>=1.26
+matplotlib>=3.6
+pandas>=2.1
+pyvisa>=1.16
+# Offline WFM import:
+tm-data-types>=0.6

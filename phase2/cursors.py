@@ -6,7 +6,7 @@ After measure() has computed the worst instances, set the scope
 cursors on the Figure 38 anchors of each worst instance and save a
 screenshot (SAVe:IMAGe) + the setup (SAVe:SETUp) for the record.
 
-Command set (4-5-6 manual, the PM SCPI report §1.7):
+Command set (4-5-6 manual, PM SCPI report §1.7):
   DISplay:WAVEView1:CURSor:CURSOR1:FUNCtion VBArs   (p.570)
   DISplay:WAVEView1:CURSor:CURSOR1:SPLITMODE SPLIT (p.575 — Figure 38
       anchors usually span channels, e.g. SDA -> SCL)
@@ -19,10 +19,10 @@ Command set (4-5-6 manual, the PM SCPI report §1.7):
 Readbacks for cross-checking the anchor levels:
   VBArs:DELTa? (p.577), WAVEform:AVPOSition? / BVPOSition? (p.579).
 
-G5 caveat (the PM SCPI report, gap G5): VBArs:APOSition's definition
+G5 caveat (PM SCPI report, gap G5): VBArs:APOSition's definition
 page was never located in the extracted manual text (only the p.13
 old/new cross-reference lists it; BPosition is on p.576). Live
-result (the project owner, MSO46B, 2026-12-11, dry-run G5-1): the APOSition
+result (Maintainer, MSO46B, 2026-12-11, dry-run G5-1): the APOSition
 write itself is accepted (ESR 0, no error) and DELTa? reads the
 set interval, but WAVEform:AVPOSition? / BVPOSition? return
 9.91E+37 — the scope's no-value sentinel — so the position
@@ -91,6 +91,24 @@ def cursor_commands_for_item(item, worst, vdd, model="MSO46B"):
         t0 = t1
     if t1 is None:
         t1 = t0
+    if model in ("MDO32", "MDO34", "MDO3"):
+        # MDO3 flat cursor tree (manual pp.254-260): single
+        # source (no A/B split -- degraded explicitly in the
+        # note), VBArs/HBArs POSITION1/2, DELTa? readback.
+        cmds = [
+            "CURSor:FUNCtion WAVEform",
+            "CURSor:SOUrce CH1",
+            "CURSor:VBArs:POSITION1 %r" % (t0 * 1e-6),
+            "CURSor:VBArs:POSITION2 %r" % (t1 * 1e-6),
+            "CURSor:HBArs:POSITION1 %r" % (0.7 * vdd),
+            "CURSor:HBArs:POSITION2 %r" % (0.3 * vdd),
+        ]
+        return {"commands": cmds, "fallback": cmds,
+                "readbacks": ["CURSor:VBArs:DELTa?"],
+                "verification": "MDO3-manual",
+                "note": ("MDO3 cursor path (manual pp.254-260); "
+                         "single cursor source CH1 -- no A/B "
+                         "split source on this series")}
     base = "DISplay:WAVEView1:CURSor:CURSOR1"
     cmds = [
         "%s:FUNCtion VBArs" % base,
@@ -182,26 +200,29 @@ def _channel_worst_case(results, item, line):
             "t_lo_us": t0, "t_hi_us": t1}
 
 
-def worst_zoom_pngs(t, scl, sda, vdd, results, detail, outdir, name):
+def worst_zoom_pngs(t, scl, sda, vdd, results, detail, outdir, name,
+                    order=None, registry=None):
     """Local matplotlib zoom PNGs (Phase 1 plot_worst_zoom) for every
     measured item — the offline equivalent of the scope screenshot
     for the HTML report. Returns {item: path}.
 
-    tr/tf also get per-channel zooms (the project owner 2026-12-14 HTML point 4):
+    tr/tf also get per-channel zooms (Maintainer 2026-12-14 HTML point 4):
     keys "tr(SCL)"/"tr(SDA)"/"tf(SCL)"/"tf(SDA)", each channel's OWN
     worst instance, files <name>_zoom_tr(SCL).png etc. A channel
     with no instance gets no file (HTML then shows n/a + reason,
     never the combined instance passed off as the channel's)."""
     os.makedirs(outdir, exist_ok=True)
     out = {}
-    for item in p1.TABLE11_ORDER:
+    for item in (order if order is not None
+                 else p1.TABLE11_ORDER):
         wc = detail.get("worst_cases", {}).get(item)
         if wc is None:
             continue
         path = os.path.join(outdir, "%s_zoom_%s.png" % (name, item))
         p1.plot_worst_zoom(t, scl, sda, vdd, item, wc, results[item],
                            path, "%s — worst-case %s zoom-in (%s)"
-                           % (name, item, wc["line"]))
+                           % (name, item, wc["line"]),
+                           reg=registry)
         out[item] = path
     for item in ("tr", "tf"):
         for line in ("SCL", "SDA"):
@@ -212,6 +233,7 @@ def worst_zoom_pngs(t, scl, sda, vdd, results, detail, outdir, name):
             path = os.path.join(outdir, "%s_zoom_%s.png" % (name, label))
             p1.plot_worst_zoom(
                 t, scl, sda, vdd, item, wc, results[item], path,
-                "%s — worst-case %s zoom-in (%s)" % (name, label, line))
+                "%s — worst-case %s zoom-in (%s)" % (name, label, line),
+                reg=registry)
             out[label] = path
     return out

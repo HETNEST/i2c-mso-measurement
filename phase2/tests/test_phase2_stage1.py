@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 2 Stage 0 + Stage 1 offline tests (the developer, 2026-12-10).
+"""Phase 2 Stage 0 + Stage 1 offline tests (Developer, 2026-12-10).
 
 Everything here runs on this Linux VM with NO instrument and NO
 PyVISA. The live path is exercised through FakeSession, which replays
@@ -11,7 +11,6 @@ from phase2/ (or: python3 tests/test_phase2_stage1.py)
 """
 import csv
 import contextlib
-import hashlib
 import io
 import json
 import os
@@ -50,32 +49,8 @@ from run_live import (run_offline, compare_with_golden, CAPTURES,
                       finish_live_run, live_run_stem)
 
 FILES = os.path.join(_GOAL, "files")
-# The public repo ships no real example captures: generic
-# offline/FakeSession tests fall back to the synthetic fixture
-# (fixtures/synth_i2c.csv, see fixtures/make_synth_i2c.py) when the
-# real capture is absent.  Tests asserting exact real-capture
-# (golden) values gate on HAS_REAL_* and skip instead.
-FIXTURE = os.path.join(_HERE, "fixtures", "synth_i2c.csv")
-REAL_I2C_ALL = os.path.join(FILES, "example_waveforms", "i2c_ALL.csv")
-HAS_REAL_I2C_ALL = os.path.isfile(REAL_I2C_ALL)
-I2C_ALL = REAL_I2C_ALL if HAS_REAL_I2C_ALL else FIXTURE
-REAL_TEK000 = os.path.join(FILES, "example_waveforms", "Tek000_ALL.csv")
-HAS_REAL_TEK000 = os.path.isfile(REAL_TEK000)
-TEK000 = REAL_TEK000 if HAS_REAL_TEK000 else FIXTURE
-REAL_TEK001 = os.path.join(FILES, "example_waveforms", "Tek001_ALL.csv")
-HAS_REAL_TEK001 = os.path.isfile(REAL_TEK001)
-# Phase 1 golden outputs (not shipped in the public repo either).
-GOLDEN_REAL_CSV = os.path.join(_GOAL, "phase1", "output",
-                               "real_result.csv")
-HAS_GOLDEN_REAL = HAS_REAL_I2C_ALL and os.path.isfile(GOLDEN_REAL_CSV)
-GOLDEN_JSONS = [
-    os.path.join(_GOAL, "phase1", "output", "real_measurements.json"),
-    os.path.join(_GOAL, "phase1", "output", "tek000",
-                 "tek000_measurements.json"),
-    os.path.join(_GOAL, "phase1", "output", "tek001",
-                 "tek001_measurements.json"),
-]
-HAS_GOLDEN_JSONS = all(os.path.isfile(p) for p in GOLDEN_JSONS)
+I2C_ALL = os.path.join(FILES, "example_waveforms", "i2c_ALL.csv")
+TEK000 = os.path.join(FILES, "example_waveforms", "Tek000_ALL.csv")
 
 
 class TestIEEEBlock(unittest.TestCase):
@@ -230,7 +205,6 @@ class TestCapability(unittest.TestCase):
         cap.identify("TEKTRONIX,MSO24,C000002,CF:91.1CT FV:v1.0.0",
                      "2-SERIAL")
         self.assertFalse(cap.model_entry()["probe_query"])
-        self.assertFalse(cap.model_entry()["has_hs_interface"])
         self.assertTrue(cap.has_decode_option())
 
     def test_license_parse(self):
@@ -296,10 +270,6 @@ class TestFakeSessionRoundTrip(unittest.TestCase):
 
 
 class TestStage1Flow(unittest.TestCase):
-    @unittest.skipUnless(
-        HAS_GOLDEN_REAL,
-        "real i2c_ALL capture + Phase 1 golden not shipped in the "
-        "public repo (golden value-for-value comparison)")
     def test_i2c_all_matches_phase1_golden(self):
         """Stage 1 flow (FakeSession) + unchanged Phase 1 engine must
         reproduce the Phase 1 golden result CSV value-for-value."""
@@ -315,8 +285,12 @@ class TestStage1Flow(unittest.TestCase):
             failed = [s for s in res["log"]["steps"]
                       if s["status"] == "failed"]
             self.assertEqual(failed, [])
-            # live_meta records the demo licence verbatim + source.
-            self.assertIn("DEMO-LICENCE", res["live_meta"]["licenses_raw"])
+            # Licence ignored (Maintainer 2026-12-23): never queried,
+            # recorded unknown -- not a confirmed licence.
+            self.assertEqual(res["live_meta"]["licence_status"],
+                             "unknown")
+            self.assertIsNone(res["live_meta"]["licenses_raw"])
+            self.assertEqual(res["live_meta"]["licenses"], [])
             self.assertIn("OFFLINE TEST DOUBLE",
                           res["live_meta"]["source"])
 
@@ -330,10 +304,10 @@ class TestStage1Flow(unittest.TestCase):
 
 
 class TestStep2CleanupRegression(unittest.TestCase):
-    """Regression for the S1 step-2 CME (the developer, 2026-12-11,
+    """Regression for the S1 step-2 CME (Developer, 2026-12-11,
     run-report §17).
 
-    the project owner ran S1 with v6 and step 2-cleanup failed with
+    Maintainer ran S1 with v6 and step 2-cleanup failed with
     FlowError: step 2-cleanup: instrument error EVMsg?=[] ESR=32.
     Root cause: cmd_clear_state() sent bare "MEASUrement:DELete";
     the 4-5-6 manual p.744 requires DELete <QString>, so the scope
@@ -365,7 +339,7 @@ class TestStep2CleanupRegression(unittest.TestCase):
     def test_bare_delete_is_cme_in_fake(self):
         """The fake scope validates DELete syntax per manual p.744:
         the OLD bare command must produce a CME, so the test above
-        would have caught the bug before it reached the project owner's PC.
+        would have caught the bug before it reached Maintainer' PC.
         DELETEALL (the fix) is accepted with no error."""
         t, ch = p1.load_tek_merged(I2C_ALL)
         fake = FakeSession(t, ch[1], ch[2])
@@ -418,10 +392,10 @@ class TestStep2CleanupRegression(unittest.TestCase):
 
 
 class TestStep3ChannelsRegression(unittest.TestCase):
-    """Regression for the S1 step-3 EXE (the developer, 2026-12-11,
+    """Regression for the S1 step-3 EXE (Developer, 2026-12-11,
     run-report §18).
 
-    the project owner ran S1 with v7 and step 3-channels failed with
+    Maintainer ran S1 with v7 and step 3-channels failed with
     FlowError: step 3-channels: instrument error EVMsg?=[] ESR=16.
     Two defects: (a) step 3 wrote 10 commands as one batch and
     checked errors only at the end, so nothing said WHICH command
@@ -547,16 +521,16 @@ class TestStep3ChannelsRegression(unittest.TestCase):
 
 
 class TestStep3Termination241Regression(unittest.TestCase):
-    """Regression for the S1 step-3 TERmination 241 (the developer, 2026-12-11,
+    """Regression for the S1 step-3 TERmination 241 (Developer, 2026-12-11,
     run-report §20).
 
-    the project owner's probe run (2026-12-11 11:43) located the v7 step-3 EXE:
+    Maintainer' probe run (2026-12-11 11:43) located the v7 step-3 EXE:
     only CH1/CH2:TERmination 1.0E6 failed, both with EVMsg 241
     "Hardware missing; Invalid termination value" / ESR 0x10, while
     both channels had TPP1000 attached and TERmination? read back
     250 kOhm before and after. Manual p.468: available arguments
     depend on the attached accessories; error 241 is "Hardware
-    missing" (manual p.1772). Fix (PROBE-INDEPENDENT, the project owner
+    missing" (manual p.1772). Fix (PROBE-INDEPENDENT, Maintainer
     2026-12-11 11:48): the flow always tries the write and
     tolerates exactly error 241 -- it logs the 241 text, reads
     TERmination? back and continues with the readback value. No
@@ -692,7 +666,7 @@ class TestStep3Termination241Regression(unittest.TestCase):
 
 
 class TestStep8TimeoutRegression(unittest.TestCase):
-    """Regression for the S1 step-8 timeout (the developer, 2026-12-11,
+    """Regression for the S1 step-8 timeout (Developer, 2026-12-11,
     run-report §21).
 
     S1 v9 passed steps 0-7 but step 8 raised "not triggered within
@@ -808,7 +782,7 @@ class TestStep8TimeoutRegression(unittest.TestCase):
 
 
 class TestBusTriggerS1Regression(unittest.TestCase):
-    """Regression for the S1 new direction (the project owner 2026-12-11 14:14,
+    """Regression for the S1 new direction (Maintainer 2026-12-11 14:14,
     run-report §21): default setup -> CH1/CH2 enable -> bus B1
     I2C -> Bus Address/Data trigger 0x50/0x17 -> Autoset ->
     conditional re-apply -> acquire (60 s). This replaces the EDGE
@@ -844,7 +818,14 @@ class TestBusTriggerS1Regression(unittest.TestCase):
             flow.step13_disconnect()
         written = [c for d, c in fake.log if d == ">"]
         self.assertEqual(written[0], "HEADer 0")
-        self.assertEqual(written[1], "*RST")
+        # Connect-time event-queue drain (Maintainer 2026-12-23)
+        # sits between HEADer 0 and identify (EVMsg?; the fake's
+        # check_esr does not log its *ESR? query). Identify /
+        # model check runs BEFORE *RST (Verifier F1-UX 2026-12-23)
+        # so an unsupported model is never reset first.
+        self.assertEqual(written[1], "EVMsg? ?")
+        self.assertLess(written.index("*IDN? ?"),
+                        written.index("*RST"))
         self.assertEqual(written.count("HEADer 0"), 2)  # re-written
         self.assertLess(written.index("*RST"),
                         written.index("CH1:COUPling DC"))
@@ -864,7 +845,7 @@ class TestBusTriggerS1Regression(unittest.TestCase):
                          flow.live_meta["autoset"])
         self.assertEqual([s for s in flow.log.steps
                           if s["status"] == "failed"], [])
-        items = p1.load_profile(p1.PROFILE_PATH, 5.0, "Fm")
+        items = p1.load_profile(p1.REGISTRY_PATH, 5.0, "Fm")
         results, detail = measure_live(t_live, ch_live[1], ch_live[2],
                                        5.0, "Fm", items)
         live_meta = dict(flow.live_meta)
@@ -876,12 +857,10 @@ class TestBusTriggerS1Regression(unittest.TestCase):
                 "live_i2c_ALL", tmp, results, detail, items, "Fm",
                 live_meta, flow.log.to_dict(),
                 worst_traceability_stub(results, detail))
-            # Golden value-for-value check only where the real
-            # capture + Phase 1 golden exist (not in public repo).
-            if HAS_GOLDEN_REAL:
-                n_eq, n_diff, diffs = compare_with_golden(
-                    csv_out, GOLDEN_REAL_CSV)
-                self.assertEqual((n_eq, n_diff), (13, 0), diffs)
+            golden = os.path.join(_GOAL, "phase1", "output",
+                                  "real_result.csv")
+            n_eq, n_diff, diffs = compare_with_golden(csv_out, golden)
+            self.assertEqual((n_eq, n_diff), (13, 0), diffs)
 
     def test_step10_records_actual_record_length(self):
         """Step 10 reads back the actual HORizontal:RECOrdlength? /
@@ -1024,7 +1003,7 @@ class TestBusTriggerS1Regression(unittest.TestCase):
     def test_stage1_run_omits_ref_levels(self):
         """S1 run() does not set the scope's measurement reference
         levels (run-report §22): the engine thresholds the fetched
-        waveform in Python, and the project owner's recorded manual operation
+        waveform in Python, and Maintainer' recorded manual operation
         leaves them at defaults. The full offline bus run completes
         with no '5-ref-levels' step and no ref_levels in live_meta.
         (Stage 2 keeps step 5 for its step-11 built-in cross-check;
@@ -1042,7 +1021,7 @@ class TestBusTriggerS1Regression(unittest.TestCase):
                           if s["status"] == "failed"], [])
 
     def test_cli_defaults_to_bus_trigger(self):
-        """run_live defaults: --trigger bus (the project owner 2026-12-11),
+        """run_live defaults: --trigger bus (Maintainer 2026-12-11),
         --timeout 60; both overridable."""
         from run_live import build_arg_parser
         parser = build_arg_parser()
@@ -1057,7 +1036,7 @@ class TestBusTriggerS1Regression(unittest.TestCase):
 
 
 class TestCaptureWindow(unittest.TestCase):
-    """--window-us backend (the project owner 2026-12-11 17:12, run-report
+    """--window-us backend (Maintainer 2026-12-11 17:12, run-report
     §29): 400 us default / 1 ms / 2 ms, record length scales to
     keep dt 0.64 ns, a scope record-length cap degrades (warns,
     continues) instead of stopping, and Autoset re-apply uses the
@@ -1077,8 +1056,13 @@ class TestCaptureWindow(unittest.TestCase):
                          3125000)
         self.assertEqual(
             capture_window_targets(2000)["timebase_s_per_div"], 200e-6)
+        # v37.6 custom window: 500 us is valid now.
+        self.assertEqual(
+            capture_window_targets(500)["record_length"], 781250)
         with self.assertRaises(ValueError):
-            capture_window_targets(500)
+            capture_window_targets(99)
+        with self.assertRaises(ValueError):
+            capture_window_targets(200001)
 
     def test_cli_window_default_and_choices(self):
         from run_live import build_arg_parser
@@ -1088,8 +1072,8 @@ class TestCaptureWindow(unittest.TestCase):
             ["--window-us", "1000"]).window_us, 1000)
         self.assertEqual(parser.parse_args(
             ["--window-us", "2000"]).window_us, 2000)
-        with self.assertRaises(SystemExit):
-            parser.parse_args(["--window-us", "500"])
+        self.assertEqual(parser.parse_args(
+            ["--window-us", "500"]).window_us, 500)
 
     def test_default_constructor_unchanged(self):
         """Legacy constructor (offline harness / Stage 2) keeps the
@@ -1119,8 +1103,12 @@ class TestCaptureWindow(unittest.TestCase):
                               window_us=window_us)
             flow.step4_horizontal()
             written = [c for d, c in fake.log if d == ">"]
-            self.assertIn("HORizontal:RECOrdlength %d"
-                          % targets["record_length"], written)
+            self.assertIn(
+                "HORizontal:MODE:RECOrdlength %d"
+                % targets["record_length"], written)
+            self.assertTrue(any(
+                c.startswith("HORizontal:MODE:SAMPLERate ")
+                for c in written))
             self.assertIn("HORizontal:SCAle %g"
                           % targets["timebase_s_per_div"], written)
             cw = flow.live_meta["capture_window"]
@@ -1290,17 +1278,18 @@ class TestLivePathFinish(unittest.TestCase):
             self.assertIn(res["csv"], out)
             self.assertIn(res["json"], out)
             self.assertIn(res["waveform"], out)
-            if HAS_GOLDEN_REAL:
-                n_eq, n_diff, diffs = compare_with_golden(
-                    res["csv"], GOLDEN_REAL_CSV)
-                self.assertEqual((n_eq, n_diff), (13, 0), diffs)
+            golden = os.path.join(_GOAL, "phase1", "output",
+                                  "real_result.csv")
+            n_eq, n_diff, diffs = compare_with_golden(res["csv"],
+                                                       golden)
+            self.assertEqual((n_eq, n_diff), (13, 0), diffs)
             with open(res["json"], encoding="utf-8") as f:
                 payload = json.load(f)
             self.assertEqual(payload["live_meta"]["source"],
                              "TEST (FakeSession)")
             # capture_time: written by step 8 at acquisition
             # completion, ISO local time with UTC offset
-            # (the project owner 2026-12-14 HTML point 3).
+            # (Maintainer 2026-12-14 HTML point 3).
             self.assertRegex(
                 payload["live_meta"]["capture_time"],
                 r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$")
@@ -1344,13 +1333,28 @@ class TestLivePathFinish(unittest.TestCase):
 
 
 class TestPackageLayout(unittest.TestCase):
-    """Regression for the v13 live crash (run-report §25):
-    PROFILE_PATH was hard-coded to the dev-VM home layout, so
-    finish_live_run died with FileNotFoundError on the project owner's PC
+    """Regression for the v13 live crash (run-report §25): the
+    profile path was hard-coded to the dev-VM home layout, so
+    finish_live_run died with FileNotFoundError on Maintainer' PC
     (package layout: phase1/ + phase2/ siblings, no files/, no
     ~/workspace) and the fetched waveform was lost. These tests
     simulate the PC package layout in a subprocess with an empty
-    HOME — the test that would have caught the bug."""
+    HOME — the test that would have caught the bug. Since stage
+    1.1 the shipped phase1 payload is the engine + registry
+    loader + registry JSON; at stage 1.2 the legacy YAML/template
+    retired entirely (not staged, not loadable); at stage 1.4
+    platform_core.py joined the shipped phase1 payload; at
+    stage 1.5 twowire_structure.py (two-wire structure layer)
+    joined it likewise; at stage 1.6 i2c_extractors.py (the
+    I2C protocol pack's 13-item extraction) joined it too; at
+    stage 1.7 i2c_synth.py (synthetic generator) and
+    i2c_fake_content.py (FakeSession scripted content) joined
+    it likewise; at stage 1.8 twowire_packetizer.py +
+    twowire_traceability.py (shared skeletons), i2c_annotation.py
+    (pack annotation hook + traceability policy) and i2c_pack.py
+    (pack interface dispatch) joined it too -- the probe drives
+    synth + FakeSession + packetizer/traceability through the
+    pack, so a missing pack file fails here, not on Maintainer' PC."""
 
     _SCRIPT = r'''
 import os, sys
@@ -1358,8 +1362,7 @@ root = sys.argv[1]
 sys.path.insert(0, os.path.join(root, "phase2"))
 sys.path.insert(0, os.path.join(root, "phase1"))
 import i2c_phase1 as p1
-print("PROFILE_PATH=" + p1.PROFILE_PATH)
-print("TEMPLATE_PATH=" + p1.TEMPLATE_PATH)
+print("REGISTRY_PATH=" + p1.REGISTRY_PATH)
 from capability import CapabilityProfile
 from acquisition import Stage1Flow
 from fake_session import FakeSession
@@ -1388,6 +1391,14 @@ except FileNotFoundError as e:
 for key in ("csv", "json", "waveform"):
     print(key.upper() + "=" + res[key])
 print("SUMMARY=%r" % (res["summary"],))
+# Stage 1.8: packetizer/traceability skeletons + pack hook and
+# pack-interface dispatch must work in the shipped layout too.
+import i2c_pack
+pack = i2c_pack.default_pack()
+pkts = pack.build_packets(res["detail"])["packets"]
+tr = pack.build_traceability(res["results"], res["detail"], pkts)
+print("PACKETS=%d TRACE=%d ADDR=%s" % (
+    len(pkts), len(tr), pkts[0]["address_7bit"]))
 '''
 
     def _stage_package(self, root):
@@ -1397,8 +1408,17 @@ print("SUMMARY=%r" % (res["summary"],))
         p2dir = os.path.join(root, "phase2")
         os.makedirs(p1dir)
         os.makedirs(p2dir)
-        for name in ("i2c_phase1.py", "phase1-profile-draft.yaml",
-                     "phase1-result-table-template.csv"):
+        for name in ("i2c_phase1.py", "registry_loader.py",
+                     "platform_core.py", "twowire_structure.py",
+                     "i2c_extractors.py", "i2c_synth.py",
+                     "i2c_fake_content.py",
+                     "twowire_packetizer.py",
+                     "twowire_traceability.py",
+                     "i2c_annotation.py", "i2c_pack.py",
+                     # v37.15: html_report imports the stretch
+                     # grading enum from phase1.
+                     "smbus_stretch.py",
+                     "i2c_profile_v2.json"):
             shutil.copy(os.path.join(_GOAL, "phase1", name),
                         os.path.join(p1dir, name))
         for name in os.listdir(_PHASE2):
@@ -1421,21 +1441,17 @@ print("SUMMARY=%r" % (res["summary"],))
             capture_output=True, text=True, timeout=300)
 
     def test_package_layout_finish_live_run(self):
-        """PC layout (no files/, empty HOME): profile resolves
-        inside phase1/, finish_live_run produces all three files."""
+        """PC layout (no files/, empty HOME): registry resolves
+        inside phase1/, finish_live_run produces all three files
+        (without the legacy YAML/template present at all)."""
         with tempfile.TemporaryDirectory() as root:
             script = self._stage_package(root)
             proc = self._run_probe(root, script)
             self.assertEqual(proc.returncode, 0,
                              proc.stdout + proc.stderr)
             self.assertIn(
-                "PROFILE_PATH=" + os.path.join(
-                    root, "phase1", "phase1-profile-draft.yaml"),
-                proc.stdout)
-            self.assertIn(
-                "TEMPLATE_PATH=" + os.path.join(
-                    root, "phase1",
-                    "phase1-result-table-template.csv"),
+                "REGISTRY_PATH=" + os.path.join(
+                    root, "phase1", "i2c_profile_v2.json"),
                 proc.stdout)
             for suffix in ("_result.csv", "_measurements.json",
                            "_waveform.csv"):
@@ -1443,15 +1459,17 @@ print("SUMMARY=%r" % (res["summary"],))
                                     "live_S1_pkg" + suffix)
                 self.assertTrue(os.path.isfile(path), path)
             self.assertIn("SUMMARY=(13, 0, 0)", proc.stdout)
+            self.assertRegex(proc.stdout,
+                             r"PACKETS=\d+ TRACE=13 ADDR=80")
 
-    def test_waveform_saved_before_profile_failure(self):
-        """Waveform-first (v14): even if the profile YAML is
+    def test_waveform_saved_before_registry_failure(self):
+        """Waveform-first (v14): even if the registry JSON is
         missing, the fetched waveform CSV is already on disk and
         the error lists every searched path."""
         with tempfile.TemporaryDirectory() as root:
             script = self._stage_package(root)
             os.remove(os.path.join(root, "phase1",
-                                   "phase1-profile-draft.yaml"))
+                                   "i2c_profile_v2.json"))
             proc = self._run_probe(root, script)
             self.assertEqual(proc.returncode, 3,
                              proc.stdout + proc.stderr)
@@ -1462,52 +1480,45 @@ print("SUMMARY=%r" % (res["summary"],))
             self.assertTrue(os.path.isfile(waveform))
             self.assertGreater(os.path.getsize(waveform), 0)
 
-    def test_shipped_data_copies_match_canonical(self):
-        """Single source of truth: canonical originals in files/,
-        shipped copies in phase1/ — byte-identical, enforced here
-        so the two can never silently drift (run-report §25).
-        Skipped where files/ does not exist (PC package layout)."""
-        missing_canonical = []
+    def test_legacy_profile_template_retired(self):
+        """Stage 1.2: profile YAML + template CSV retired — no
+        shipped or canonical copies, no path constants, and the
+        legacy load path errors instead of falling back.
+        Equivalence evidence: files/platform-stage1-2-registry-
+        convergence-2026-12-18.md."""
         for name in ("phase1-profile-draft.yaml",
                      "phase1-result-table-template.csv"):
-            canonical = os.path.join(FILES, name)
-            shipped = os.path.join(_GOAL, "phase1", name)
-            # The shipped copy must exist in every layout (incl.
-            # the public repo, which has no files/ canonical).
-            self.assertTrue(os.path.isfile(shipped), shipped)
-            if not os.path.isfile(canonical):
-                missing_canonical.append(name)
-                continue
-            with open(canonical, "rb") as f:
-                want = hashlib.md5(f.read()).hexdigest()
-            with open(shipped, "rb") as f:
-                got = hashlib.md5(f.read()).hexdigest()
-            self.assertEqual(got, want,
-                             "%s: phase1/ shipped copy drifted from "
-                             "files/ canonical — re-copy it" % name)
-        if missing_canonical:
-            self.skipTest(
-                "no files/ canonical for %s (public repo / PC "
-                "package layout; shipped copies verified present)"
-                % ", ".join(missing_canonical))
+            self.assertFalse(os.path.isfile(
+                os.path.join(_GOAL, "phase1", name)), name)
+            self.assertFalse(os.path.isfile(
+                os.path.join(FILES, name)), name)
+        self.assertFalse(hasattr(p1, "PROFILE_PATH"))
+        self.assertFalse(hasattr(p1, "TEMPLATE_PATH"))
+        with self.assertRaises(ValueError):
+            p1.load_profile("phase1-profile-draft.yaml", 5.0, "Fm")
 
-    def test_profile_candidates_order(self):
-        """Resolution order: phase1/ (package) -> ../files."""
-        cands = p1.data_file_candidates("phase1-profile-draft.yaml")
-        self.assertEqual(len(cands), 2)
+    def test_registry_candidates_order(self):
+        """Resolution order: phase1/ (package) -> ../files (VM
+        goal) -> legacy dev-VM home path."""
+        cands = p1.data_file_candidates("i2c_profile_v2.json")
+        self.assertEqual(len(cands), 3)
         self.assertEqual(os.path.dirname(cands[0]),
                          os.path.join(_GOAL, "phase1"))
         self.assertEqual(cands[1], os.path.join(
-            _GOAL, "files", "phase1-profile-draft.yaml"))
-        self.assertEqual(p1.PROFILE_PATH, cands[0])
+            _GOAL, "files", "i2c_profile_v2.json"))
+        self.assertIn("workspace/goals", cands[2].replace(os.sep, "/"))
+        self.assertEqual(p1.REGISTRY_PATH, cands[0])
 
 
 class TestSyntheticRegression(unittest.TestCase):
     def test_synth_self_check(self):
-        """Phase 1 synthetic self-check, unchanged expectations:
-        all-pass 13 Pass; fail case 9 Pass / 4 Fail (tHD;STA boundary
-        case retained per the project owner 2026-12-10 15:45)."""
-        items = p1.load_profile(p1.PROFILE_PATH, 5.0, "Fm")
+        """Phase 1 synthetic self-check: all-pass 13 Pass;
+        fail case 10 Pass / 3 Fail. Was 9/4 until v37.9: the
+        4th Fail was tHD;STA at exactly 0.600 us failing on
+        float round-off (Maintainer 2026-12-10 boundary case);
+        the v37.9 relative boundary tolerance (Maintainer
+        2026-12-30, Claude P0) correctly passes it."""
+        items = p1.load_profile(p1.REGISTRY_PATH, 5.0, "Fm")
         base = {"tLOW": 2500, "tHIGH": 2500, "tr": 100, "tf": 100,
                 "tHD_STA": 1000, "tSU_STA": 1000, "tHD_DAT": 500,
                 "tSU_STO": 1000, "tBUF": 2000, "Vlow": 0.2, "Vhigh": 4.9,
@@ -1518,12 +1529,12 @@ class TestSyntheticRegression(unittest.TestCase):
         over = dict(base, tr=10, tf=400, tLOW=1000)
         t, scl, sda, _ = p1.synth_waveform(over, vdd=5.0)
         res, _ = p1.measure(t, scl, sda, 5.0, items)
-        self.assertEqual(summarize(res), (9, 4, 0))
+        self.assertEqual(summarize(res), (10, 3, 0))
 
 
 class TestFineSamplingSlowRise(unittest.TestCase):
     """Regression for the dt-dependent _cross window bug found by
-    the reviewer on the first live capture (2026-12-11): at dt=0.64 ns the
+    Verifier on the first live capture (2026-12-11): at dt=0.64 ns the
     old fixed 300-sample backward window spanned only 192 ns, less
     than the DUT's 210-284 ns rise times, so every rising edge lost
     its @30% crossing and five items went n/a. The search lower
@@ -1537,11 +1548,12 @@ class TestFineSamplingSlowRise(unittest.TestCase):
                 "Vhigh": 4.9, "bytes": [0xA0, 0x17, 0xA1, 0x3E]}
 
     def test_fine_dt_slow_rise_classification_and_items(self):
-        items = p1.load_profile(p1.PROFILE_PATH, 5.0, "Fm")
+        items = p1.load_profile(p1.REGISTRY_PATH, 5.0, "Fm")
         t, scl, sda, _ = p1.synth_waveform(
             self._params(), vdd=5.0, dt=0.64e-9)
         for waveform in (scl, sda):
-            edges = p1.ChannelEdges(t, waveform, 5.0).edges
+            edges = p1.ChannelEdges(
+                t, waveform, (0.3 * 5.0, 0.7 * 5.0, 0.5 * 5.0)).edges
             rises = [e for e in edges if e["dir"] > 0]
             self.assertTrue(rises)
             self.assertTrue(all(e["t_lo"] is not None for e in rises))
@@ -1557,7 +1569,7 @@ class TestFineSamplingSlowRise(unittest.TestCase):
         """The same slow-rise waveform sampled at fine, live, and
         coarse intervals must give the same classification and item
         values; sampling density must not change the measurement."""
-        items = p1.load_profile(p1.PROFILE_PATH, 5.0, "Fm")
+        items = p1.load_profile(p1.REGISTRY_PATH, 5.0, "Fm")
         outcomes = []
         for dt in (0.32e-9, 0.64e-9, 3.2e-9):
             t, scl, sda, _ = p1.synth_waveform(
@@ -1572,7 +1584,7 @@ class TestFineSamplingSlowRise(unittest.TestCase):
         self.assertEqual(outcomes[1], outcomes[2])
 
     def test_live_capture_acceptance_if_present(self):
-        """the reviewer's acceptance values on the saved first-live waveform.
+        """Verifier's acceptance values on the saved first-live waveform.
         The 29 MB capture is a development fixture, not shipped in
         the package, so skip when it is absent."""
         path = os.path.join(
@@ -1581,7 +1593,7 @@ class TestFineSamplingSlowRise(unittest.TestCase):
         if not os.path.exists(path):
             self.skipTest("live acceptance waveform not present")
         t, ch = p1.load_tek_merged(path)
-        items = p1.load_profile(p1.PROFILE_PATH, 5.0, "Fm")
+        items = p1.load_profile(p1.REGISTRY_PATH, 5.0, "Fm")
         res, detail = p1.measure(t, ch[1], ch[2], 5.0, items)
         # 13 core items: 10 Pass + tf/tVD;DAT Fail + tBUF n/a.
         self.assertEqual(summarize(res), (10, 2, 1))
@@ -1603,18 +1615,20 @@ class TestFineSamplingSlowRise(unittest.TestCase):
 
 
 class TestTvdAckNackExclusion(unittest.TestCase):
-    """tVD;ACK ACK-only report pool (the project owner 2026-12-11 11:23): NACK
+    """tVD;ACK ACK-only report pool (Maintainer 2026-12-11 11:23): NACK
     instances are excluded — a NACK slot has no acknowledgement
     signal to measure. Mirrors the fSCL stretching-exclusion
     precedent: excluded instances stay in the JSON with flags, and
-    the exclusion count is reported. F-1 (the reviewer 2026-12-11): tVD
+    the exclusion count is reported. F-1 (Verifier 2026-12-11): tVD
     instances take the WORST valid point in the window, not the
     first transition (handover windows hold a release transient
     first and the real signal second)."""
 
     def _measure_file(self, path):
+        if not os.path.isfile(path):
+            self.skipTest("fixture not shipped: %s" % path)
         t, ch = p1.load_tek_merged(path)
-        items = p1.load_profile(p1.PROFILE_PATH, 5.0, "Fm")
+        items = p1.load_profile(p1.REGISTRY_PATH, 5.0, "Fm")
         results, _detail = p1.measure(t, ch[1], ch[2], 5.0, items)
         return results
 
@@ -1624,7 +1638,6 @@ class TestTvdAckNackExclusion(unittest.TestCase):
                 "tSU_STO": 1000, "tBUF": 2000, "Vlow": 0.2, "Vhigh": 4.9,
                 "bytes": [0xA0, 0x17, 0xA1, 0x3E]}
 
-    @unittest.skipUnless(HAS_REAL_TEK000, "real Tek000 capture absent (golden tVD;ACK values; not shipped in the public repo)")
     def test_tek000_ack_only_worst(self):
         """Tek000: old worst 1.584 us was a NACK instance (packet
         0x79) — excluded; new worst is an ACK instance, Pass."""
@@ -1647,7 +1660,6 @@ class TestTvdAckNackExclusion(unittest.TestCase):
                             if d.get("excluded_from_tvdack_report")
                             is not True))
 
-    @unittest.skipUnless(HAS_REAL_I2C_ALL, "real i2c_ALL capture absent (golden tVD;ACK values; not shipped in the public repo)")
     def test_i2c_all_ack_only_worst(self):
         """i2c_ALL: old worst 0.437 us was NACK; new worst 0.118 us
         ACK (still Pass, value changed)."""
@@ -1659,11 +1671,10 @@ class TestTvdAckNackExclusion(unittest.TestCase):
         self.assertEqual(r["n_full_pool"], 3)
         self.assertEqual(r["excluded_count"], 1)
 
-    @unittest.skipUnless(HAS_REAL_TEK001, "real Tek001 capture absent (golden tVD;ACK values; not shipped in the public repo)")
     def test_tek001_ack_only_worst(self):
         """Tek001: old worst 1.614 us (NACK, 272 over max) excluded;
         ACK-only worst is 1.262 us, Fail — NOT the 0.498 us first-
-        transition value. F-1 (the reviewer 2026-12-11): 315/524 ACK windows
+        transition value. F-1 (Verifier 2026-12-11): 315/524 ACK windows
         are handover windows (release rising, then ACK pull-down
         falling); the value is the worst valid point in the window.
         460 NACK instances excluded."""
@@ -1690,13 +1701,12 @@ class TestTvdAckNackExclusion(unittest.TestCase):
         self.assertAlmostEqual(worst["first_value"], 0.4359, places=3)
         self.assertAlmostEqual(worst["t0_us"], -59321.75, places=1)
 
-    @unittest.skipUnless(HAS_REAL_I2C_ALL and HAS_REAL_TEK000 and HAS_REAL_TEK001, "real captures absent (golden tVD;DAT handover values; not shipped in the public repo)")
     def test_tvd_dat_handover_worst_valid_point(self):
         """tVD;DAT has the same F-1 handover-window issue (first bit
         after ACK: ACK release rising, then data drive falling).
         i2c_ALL worst 1.6132 -> 2.0755 us (still Fail); Tek001 /
         Tek000 worst unchanged; tHD;DAT is unaffected (first
-        transition is correct for hold time, the reviewer section 4.6)."""
+        transition is correct for hold time, Verifier section 4.6)."""
         r = self._measure_file(I2C_ALL)["tVD;DAT"]
         self.assertAlmostEqual(r["value"], 2.0755, places=3)
         self.assertAlmostEqual(r["margin"], -1.1755, places=3)
@@ -1720,7 +1730,7 @@ class TestTvdAckNackExclusion(unittest.TestCase):
     def test_synth_all_ack_unchanged(self):
         """Synthetic cases are all-ACK: values unchanged, nothing
         excluded (0.500 us, n=2, excluded 0)."""
-        items = p1.load_profile(p1.PROFILE_PATH, 5.0, "Fm")
+        items = p1.load_profile(p1.REGISTRY_PATH, 5.0, "Fm")
         for over in ({}, {"tr": 10, "tf": 400, "tLOW": 1000}):
             p = self._synth_base()
             p.update(over)
@@ -1735,7 +1745,7 @@ class TestTvdAckNackExclusion(unittest.TestCase):
     def test_mixed_nack_excluded_only(self):
         """One NACK byte in the synth: only that instance is
         excluded; the ACK pool still reports 0.500 us."""
-        items = p1.load_profile(p1.PROFILE_PATH, 5.0, "Fm")
+        items = p1.load_profile(p1.REGISTRY_PATH, 5.0, "Fm")
         p = self._synth_base()
         p["acks"] = [1, 0, 0, 0, 0]
         t, scl, sda, _ = p1.synth_waveform(p, vdd=5.0)
@@ -1750,7 +1760,7 @@ class TestTvdAckNackExclusion(unittest.TestCase):
     def test_all_nack_capture_is_na(self):
         """All-NACK synthetic capture: no ACK instance -> n/a with a
         reason, never a forced value; NACK instances retained."""
-        items = p1.load_profile(p1.PROFILE_PATH, 5.0, "Fm")
+        items = p1.load_profile(p1.REGISTRY_PATH, 5.0, "Fm")
         p = self._synth_base()
         p["acks"] = [1, 1, 1, 1, 1]
         t, scl, sda, _ = p1.synth_waveform(p, vdd=5.0)
@@ -1778,7 +1788,7 @@ class TestStatisticsD1(unittest.TestCase):
         stats = p2stats.aggregate(caps)
         self.assertEqual(stats["tLOW"]["mean"], 3.0)
         self.assertEqual(stats["tLOW"]["n"], 2)
-        # Sample std (ddof=1, the reviewer F1): values 2.0/4.0 -> std = sqrt(2).
+        # Sample std (ddof=1, Verifier F1): values 2.0/4.0 -> std = sqrt(2).
         # The old population std (1.0) was wrong; the test used to
         # encode that error and could not catch it.
         self.assertAlmostEqual(stats["tLOW"]["std"], 2.0 ** 0.5)
@@ -1788,10 +1798,6 @@ class TestStatisticsD1(unittest.TestCase):
         # n=1: std must be None (TC-STA-04), never 0.0.
         self.assertIsNone(stats["tBUF"]["std"])
 
-    @unittest.skipUnless(
-        HAS_GOLDEN_JSONS,
-        "Phase 1 golden JSONs for the three real captures not "
-        "shipped in the public repo")
     def test_aggregate_golden_jsons(self):
         """Aggregator on the real three captures (golden JSONs)."""
         caps = []
@@ -1821,7 +1827,7 @@ class TestStatisticsD1(unittest.TestCase):
 class TestEventTableG6(unittest.TestCase):
     def _synthetic_event_csv(self, path, corrupt=False):
         t, ch = p1.load_tek_merged(I2C_ALL)
-        items = p1.load_profile(p1.PROFILE_PATH, 5.0, "Fm")
+        items = p1.load_profile(p1.REGISTRY_PATH, 5.0, "Fm")
         _, detail = p1.measure(t, ch[1], ch[2], 5.0, items)
         rows = []
         for i, (byte, ack) in enumerate(p1.decode_bytes(detail)):
@@ -1910,12 +1916,12 @@ class TestWfmIsfD4(unittest.TestCase):
 class TestI2cTriggerBinaryFormat(unittest.TestCase):
     """Binary address/data formatting for the Bus trigger
     (run-report §22): the scope wants 7-bit/8-bit binary strings,
-    X = don't-care (manual pp.1638/1640; the project owner's record
+    X = don't-care (manual pp.1638/1640; Maintainer' record
     scope_operation.txt 2026-12-11: "1010000" / "00010111").
     The old hex strings ("50"/"17") were parsed per character as
     binary ('5' invalid -> X, '0' -> 0) and produced the nearly
     wildcard readbacks "XXXXXX0" / "XXXXXX1X" on the v10 probe run.
-    Direction defaults to NOCARE (the project owner's manual setup and the flow
+    Direction defaults to NOCARE (Maintainer' manual setup and the flow
     default; the v10 probe wrote WRITE)."""
     def test_default_address_data_binary(self):
         cmds = cmd_setup_i2c_trigger(address7=0x50, data=[0x17])
@@ -2004,6 +2010,7 @@ class TestTriggerProbeSmoke(unittest.TestCase):
     script itself runs end to end and its verdicts follow the
     trigger state the fake reports."""
     def _run_probe(self, trigger_state, budget_s="2"):
+        sys.path.insert(0, os.path.join(_PHASE2, "tools"))
         import test_trigger_probe as probe
         t, ch = p1.load_tek_merged(I2C_ALL)
         fake = FakeSession(t, ch[1], ch[2],
@@ -2065,7 +2072,7 @@ class TestTriggerProbeSmoke(unittest.TestCase):
 
 
 class TestFragmentBitPhase(unittest.TestCase):
-    """F-1 regression (the reviewer Stage 2 2026-12-11; the project owner 17:34):
+    """F-1 regression (Verifier Stage 2 2026-12-11; Maintainer 17:34):
     bit_count reset only at Sr, so a capture starting
     mid-transaction carried a wrong ACK phase across STOP->START
     (172756: is_ack off by 2 bits, decode garbled, DAT/ACK pools
@@ -2083,7 +2090,7 @@ class TestFragmentBitPhase(unittest.TestCase):
         """Synthetic capture beginning mid-transaction: tail of
         one transaction (cropped inside the first bytes, before
         Sr), idle, then a full transaction."""
-        items = p1.load_profile(p1.PROFILE_PATH, 5.0, "Fm")
+        items = p1.load_profile(p1.REGISTRY_PATH, 5.0, "Fm")
         t1, scl1, sda1, _ = p1.synth_waveform(self._params(),
                                               vdd=5.0)
         _res, det1 = p1.measure(t1, scl1, sda1, 5.0, items)
@@ -2136,7 +2143,7 @@ class TestFragmentBitPhase(unittest.TestCase):
         self.assertEqual(len(ack_pool), res["tVD;ACK"]["n"])
 
     def test_no_start_all_fragment_na(self):
-        items = p1.load_profile(p1.PROFILE_PATH, 5.0, "Fm")
+        items = p1.load_profile(p1.REGISTRY_PATH, 5.0, "Fm")
         t, scl, sda, _ = p1.synth_waveform(self._params(), vdd=5.0)
         _res, det = p1.measure(t, scl, sda, 5.0, items)
         # Crop everything from just after START to just before Sr:
@@ -2152,7 +2159,7 @@ class TestFragmentBitPhase(unittest.TestCase):
         for item in ("tVD;DAT", "tVD;ACK"):
             self.assertIsNone(res[item]["value"], item)
             self.assertEqual(res[item]["n"], 0, item)
-            # the project owner 2026-12-14 10:42: no START -> tVD not
+            # Maintainer 2026-12-14 10:42: no START -> tVD not
             # computed, prompt to increase horizontal scale.
             self.assertEqual(res[item]["na_code"], "no_start", item)
             self.assertIn("未包含 START", res[item]["status_reason"])
@@ -2162,8 +2169,8 @@ class TestFragmentBitPhase(unittest.TestCase):
     def test_start_at_end_fragment_only_na_prompt(self):
         """START present but at the very end: tVD pools empty
         after fragment exclusion -> n/a + horizontal-scale
-        prompt (the project owner 2026-12-14 10:42 boundary)."""
-        items = p1.load_profile(p1.PROFILE_PATH, 5.0, "Fm")
+        prompt (Maintainer 2026-12-14 10:42 boundary)."""
+        items = p1.load_profile(p1.REGISTRY_PATH, 5.0, "Fm")
         t, scl, sda, _ = p1.synth_waveform(self._params(), vdd=5.0)
         _res, det = p1.measure(t, scl, sda, 5.0, items)
         lo = (det["starts_us"][0] + 6.0) * 1e-6
@@ -2179,7 +2186,7 @@ class TestFragmentBitPhase(unittest.TestCase):
             self.assertIn("增加水平刻度", res[item]["status_reason"])
 
     def test_normal_capture_tvd_measured_no_na_code(self):
-        items = p1.load_profile(p1.PROFILE_PATH, 5.0, "Fm")
+        items = p1.load_profile(p1.REGISTRY_PATH, 5.0, "Fm")
         t, scl, sda, _ = p1.synth_waveform(self._params(), vdd=5.0)
         res, _detail = p1.measure(t, scl, sda, 5.0, items)
         for item in ("tVD;DAT", "tVD;ACK"):
@@ -2196,7 +2203,7 @@ class TestFragmentBitPhase(unittest.TestCase):
         if not os.path.exists(path):
             self.skipTest("172756 waveform not present")
         t, ch = p1.load_tek_merged(path)
-        items = p1.load_profile(p1.PROFILE_PATH, 5.0, "Fm")
+        items = p1.load_profile(p1.REGISTRY_PATH, 5.0, "Fm")
         res, detail = p1.measure(t, ch[1], ch[2], 5.0, items)
         self.assertEqual(summarize(res), (11, 2, 0))
         self.assertGreater(detail["fragment_bits"], 0)

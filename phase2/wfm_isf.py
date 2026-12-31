@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Phase 2 offline formats (D-4, the project owner 2026-12-10 16:41: WFM/ISF included).
+Phase 2 offline formats (D-4, Maintainer 2026-12-10 16:41: WFM/ISF included).
 
 Findings (checked 2026-12-10):
   * The 4-5-6 Programmer Manual does NOT specify the .ISF/.WFM file
@@ -42,6 +42,7 @@ files is checked by the caller (same XINCR/XZERO/NR_PT).
 import numpy as np
 
 from instrument import parse_wfmoutpre, binary_to_volts, build_time_axis
+from i18n import t
 
 # Short-form header tags (newer firmware) -> long-form tags.
 SHORT_TAGS = {"BYT_N": "BYT_NR", "BIT_N": "BIT_NR", "ENC": "ENCDG",
@@ -64,7 +65,8 @@ def detect_format(path):
     detected by the 8-byte version string at offset 2 — 2-byte
     endian marker, then ":WFM#001" / ":WFM#002" / ":WFM#003"
     (tm_data_types wfm.py check_style/read_datum reads the same
-    two fields; verified on the TekHSI sample files test_sine.wfm
+    two fields; verified on the reference sample files
+    test_sine.wfm
     and sine_1Mhz.wfm, both ":WFM#003" at offset 2). The earlier
     "WFM# at offset 0" check was wrong: real .wfm files never
     start with WFM# at offset 0.
@@ -143,7 +145,7 @@ def read_isf(path):
     return t, volts
 
 
-# Install hint for the project owner's PC. A plain
+# Install hint for Maintainer' PC. A plain
 # `pip install tm-data-types==0.6.0` must NOT be used in the
 # Phase 1 environment: the package metadata requires numpy>=2.0 /
 # scipy>=1.13, so pip would upgrade the frozen Phase 1 pins
@@ -178,8 +180,8 @@ def read_wfm(path):
     VALIDATION GATE (unchanged from the earlier refusal): no real
     .WFM sample from the MSO46B exists in this project yet, so this
     parse is NOT validated against scope output. The code path is
-    exercised in tests on the TekHSI sample file
-    (examples/sample_waveforms/test_sine.wfm, WFM#003), which proves
+    exercised in tests on a reference sample file
+    (test_sine.wfm, WFM#003), which proves
     the parser runs — not that MSO46B-saved files decode correctly.
     Before treating WFM results as final: save the same capture as
     .WFM and .CSV from the MSO46B and compare the decoded arrays.
@@ -240,16 +242,14 @@ def load_offline_pair(ch1_path, ch2_path):
     n1, n2 = _os2.path.basename(ch1_path), _os2.path.basename(ch2_path)
     if len(t1) != len(t2):
         raise UnsupportedFormatError(
-            "CH1/CH2 點數不一致：%s 有 %d 點、%s 有 %d 點，"
-            "請確認兩檔來自同一次擷取"
+            t('wfm_isf.ch1_ch2_point_counts_differ_s_has')
             % (n1, len(t1), n2, len(t2)))
     if len(t1) > 1:
         dt1 = float(np.median(np.diff(t1)))
         dt2 = float(np.median(np.diff(t2)))
         if abs(dt1 - dt2) > max(1e-15, dt1 * 1e-6):
             raise UnsupportedFormatError(
-                "CH1/CH2 取樣間隔不一致：%s dt=%.4g s、%s dt=%.4g s，"
-                "請確認兩檔來自同一次擷取" % (n1, dt1, n2, dt2))
+                t('wfm_isf.ch1_ch2_sample_intervals_differ_s_dt') % (n1, dt1, n2, dt2))
         # Same-acquisition channel files should carry identical
         # axes; allow only float-representation noise (a tiny
         # fraction of one sample), never a real time shift.
@@ -258,13 +258,12 @@ def load_offline_pair(ch1_path, ch2_path):
                 float(np.max(np.abs(t1 - t2))) > max(1e-12,
                                                      dt1 * 1e-6):
             raise UnsupportedFormatError(
-                "CH1/CH2 時間軸起點不一致：%s 與 %s 相差 %.4g s，"
-                "請確認兩檔來自同一次擷取" % (n1, n2, offset))
+                t('wfm_isf.ch1_ch2_time_axis_origins_differ_s') % (n1, n2, offset))
     return t1, {1: scl, 2: sda}
 
 
 # ------------------------------------------------- offline import pairing
-# the project owner 2026-12-14 17:29: CSV import accepts a merged all_wfm.csv
+# Maintainer 2026-12-14 17:29: CSV import accepts a merged all_wfm.csv
 # OR separate ch1.csv/ch2.csv; WFM only had the separate-file
 # route and the GUI did not wire it at all. A .WFM file is a
 # SINGLE-channel format (tm_data_types read_analog_file returns
@@ -419,14 +418,12 @@ def load_offline_any(path, pair_path=None):
             return load_offline_pair(*resolved["files"])
         if resolved["status"] == "needs_pair":
             raise UnsupportedFormatError(
-                "找不到配對的 CH%d 檔案（%s 為 CH%d，單通道格式"
-                "須成對匯入：CH1=SCL、CH2=SDA）"
+                t('wfm_isf.no_matching_ch_d_file_found_s')
                 % (resolved["missing_channel"],
                    _os.path.basename(path),
                    resolved["have_channel"]))
         raise UnsupportedFormatError(
-            "無法由檔名判定 %s 是 CH1(SCL) 或 CH2(SDA)，"
-            "請確認通道後再匯入" % _os.path.basename(path))
+            t('wfm_isf.cannot_tell_from_the_file_name_whether') % _os.path.basename(path))
     ch_a = channel_from_filename(path)
     ch_b = channel_from_filename(pair_path)
     if ch_a == 2 and ch_b == 1:

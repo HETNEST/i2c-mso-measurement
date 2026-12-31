@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Phase 2 Stage 2 + Stage 3 tests (the developer, 2026-12-10).
+Phase 2 Stage 2 + Stage 3 tests (Developer, 2026-12-10).
 
 Offline only (FakeSession + real offline CSVs). Nothing here
 connects to an instrument.
@@ -9,7 +9,7 @@ Coverage:
   F1  statistics std is the SAMPLE std (n-1), n=1 -> None;
       independent recomputation over the three captures
       (TC-STA-01 / TC-STA-04).
-  F3  cross_capture_worst matches the reviewer §4 expected values
+  F3  cross_capture_worst matches Verifier §4 expected values
       (TC-STA-02).
   F2  sampling_uncertainty flags Tek001 tr (inconclusive) and tf
       (direction_only).
@@ -21,7 +21,7 @@ Coverage:
   Stage 2 built-in cross-check: 6/6 match on Tek000 medians;
       a deliberately offset value is flagged, never a flow failure.
   Stage 3 traceability acceptance: Tek000 tVD;ACK 0.118 us (ACK-only
-      pool, the project owner 2026-12-11 11:23) -> packet 0x50 (A0 17 A1 3E,
+      pool, Maintainer 2026-12-11 11:23) -> packet 0x50 (A0 17 A1 3E,
       direct); Tek001 tVD;DAT 3.553 us -> its packet (direct).
   Stage 3 decode table: Tek000 has packets 0x50 + 0x79; full-text
       search (D-5) finds by address / data / NACK; CSV round-trip.
@@ -71,32 +71,13 @@ from trigger import (verify_bus_trigger_functional,  # noqa: E402
                      degraded_trigger_plan)
 
 FILES = os.path.join(_GOAL, "files", "example_waveforms")
-# The public repo ships no real example captures: generic
-# offline/FakeSession tests fall back to the synthetic fixture
-# (fixtures/synth_i2c.csv, see fixtures/make_synth_i2c.py) when the
-# real capture is absent.  Tests asserting exact real-capture
-# (golden) values gate on HAS_REAL_* and skip instead.
-FIXTURE = os.path.join(_HERE, "fixtures", "synth_i2c.csv")
-REAL_CAPTURES = {
+CAPTURES = {
     "i2c_ALL": os.path.join(FILES, "i2c_ALL.csv"),
     "Tek000": os.path.join(FILES, "Tek000_ALL.csv"),
     "Tek001": os.path.join(FILES, "Tek001_ALL.csv"),
 }
-HAS_REAL_CAPTURE = {name: os.path.isfile(path)
-                    for name, path in REAL_CAPTURES.items()}
-HAS_ALL_REAL_CAPTURES = all(HAS_REAL_CAPTURE.values())
-# Generic flow tests may run on the fixture in place of i2c_ALL /
-# Tek000; Tek001 (16 ns sampling, golden values) has no fixture
-# stand-in, so tests needing it gate on HAS_REAL_CAPTURE["Tek001"].
-CAPTURES = {
-    "i2c_ALL": (REAL_CAPTURES["i2c_ALL"]
-                if HAS_REAL_CAPTURE["i2c_ALL"] else FIXTURE),
-    "Tek000": (REAL_CAPTURES["Tek000"]
-               if HAS_REAL_CAPTURE["Tek000"] else FIXTURE),
-    "Tek001": REAL_CAPTURES["Tek001"],
-}
 
-# the reviewer §4 cross-capture worst expected values (margin-smallest
+# Verifier §4 cross-capture worst expected values (margin-smallest
 # across the three captures). Values are (capture, value, margin)
 # in the item's unit; tBUF n=2 (i2c_ALL n/a excluded).
 LIZ_CROSS_WORST = {
@@ -119,9 +100,15 @@ _cache = {}
 
 
 def _measure(name):
+    # v37.9: Tek001_ALL.csv (555 MB) is not shipped in the
+    # package; its tests skip cleanly when absent instead of
+    # erroring (all other fixtures ship in files/).
+    if not os.path.isfile(CAPTURES[name]):
+        raise unittest.SkipTest(
+            "fixture not shipped: %s" % CAPTURES[name])
     if name not in _cache:
         t, ch = p1.load_tek_merged(CAPTURES[name])
-        items = p1.load_profile(p1.PROFILE_PATH, 5.0, "Fm")
+        items = p1.load_profile(p1.REGISTRY_PATH, 5.0, "Fm")
         results, detail = p1.measure(t, ch[1], ch[2], 5.0, items)
         _cache[name] = (t, ch, items, results, detail)
     return _cache[name]
@@ -155,10 +142,6 @@ def _stage2_run(testcase, name, bus_trigger_ok=True, outdir=None):
 
 
 class TestStatisticsF1F3(unittest.TestCase):
-    @unittest.skipUnless(
-        HAS_ALL_REAL_CAPTURES,
-        "three real captures absent (cross-capture golden "
-        "statistics; not shipped in the public repo)")
     def test_sample_std_independent(self):
         """F1 (TC-STA-01/04): std is the sample std (n-1), n=1 None.
         Independent recomputation over the three captures."""
@@ -187,22 +170,18 @@ class TestStatisticsF1F3(unittest.TestCase):
         self.assertEqual(stats["tBUF"]["n"], 2)
         self.assertIsNotNone(stats["tBUF"]["std"])
 
-    @unittest.skipUnless(
-        HAS_ALL_REAL_CAPTURES,
-        "three real captures absent (cross-capture golden worst "
-        "values; not shipped in the public repo)")
     def test_cross_capture_worst_matches_liz(self):
-        """F3 (TC-STA-02): cross-capture worst == the reviewer §4 values."""
+        """F3 (TC-STA-02): cross-capture worst == Verifier §4 values."""
         per_capture = []
         for name in ("i2c_ALL", "Tek000", "Tek001"):
             _t, _ch, _i, results, _d = _measure(name)
             per_capture.append({"name": name, "results": results})
         worst = p2stats.cross_capture_worst(per_capture)
-        items = p1.load_profile(p1.PROFILE_PATH, 5.0, "Fm")
+        items = p1.load_profile(p1.REGISTRY_PATH, 5.0, "Fm")
         for item, (cap_name, value, margin) in \
                 LIZ_CROSS_WORST.items():
             w = worst[item]
-            # the reviewer's values are rounded (tSU;DAT to whole ns);
+            # Verifier's values are rounded (tSU;DAT to whole ns);
             # tolerance is 1 ns for ns items, 0.01 otherwise.
             delta = 1.0 if items[item]["unit"] == "ns" else 0.01
             self.assertEqual(w["capture"], cap_name, item)
@@ -213,10 +192,6 @@ class TestStatisticsF1F3(unittest.TestCase):
 
 
 class TestSamplingUncertaintyF2(unittest.TestCase):
-    @unittest.skipUnless(
-        HAS_REAL_CAPTURE["Tek001"],
-        "real Tek001 capture absent (16 ns sampling-uncertainty "
-        "golden; not shipped in the public repo)")
     def test_tek001_tr_tf_flags(self):
         """F2: Tek001 (16 ns) tr is inconclusive, tf direction_only;
         the engine judgment itself is unchanged."""
@@ -229,10 +204,10 @@ class TestSamplingUncertaintyF2(unittest.TestCase):
         self.assertFalse(results["tf"]["pass"])
 
 
-# Real LICense:LIST? reply (the project owner, MSO46B, 2026-12-10 17:19).
+# Real LICense:LIST? reply (Maintainer, MSO46B, 2026-12-10 17:19).
 REAL_LICENSES = (
     "BW-OPTION:License; 1.5 GHz bandwidth on 4 Series oscilloscope; "
-    "Node Locked,DEMO-LICENCE:License; demo unit "
+    "Node Locked,DEMO-LICENCE:License; Tektronix internal demo unit "
     "software license; turns on designated hardware and software "
     "features for indefinite period; Node Locked")
 
@@ -284,7 +259,7 @@ class TestW0Prime(unittest.TestCase):
         self.assertIn("START", reason)
 
     def test_real_empty_queue_esr_opc_passes(self):
-        """Real-instrument W0'-3 (the project owner, Windows PC, 2026-12-10 17:52):
+        """Real-instrument W0'-3 (Maintainer, Windows PC, 2026-12-10 17:52):
         the empty queue answers
         1,"No events to report - new events pending *ESR?" and *ESR?
         is 1 (OPC only). Neither is an error: W0' must pass with
@@ -382,19 +357,18 @@ class TestEventTableSchemaF5(unittest.TestCase):
         data_rows = [r for r in rows if r["kind"] == "DATA"]
         self.assertTrue(data_rows)
         self.assertTrue(all(r["t_us"] is not None for r in data_rows))
-        # Tek000: 2 packets x 4 bytes; the synthetic fixture that
-        # stands in for it in the public repo: 1 packet x 4 bytes.
-        self.assertEqual(len(data_rows),
-                         8 if HAS_REAL_CAPTURE["Tek000"] else 4)
+        self.assertEqual(len(data_rows), 8)
 
 
 class TestStage2Offline(unittest.TestCase):
     def test_tek000_full_flow(self):
         res, flow, cap = _stage2_run(self, "Tek000")
         self.assertTrue(cap.bus_trigger)
-        # Real list has no SUP4-SREMBD: source is DEMO-LICENCE.
-        self.assertEqual(cap.trigger_license_source, "DEMO-LICENCE")
-        self.assertEqual(cap.licenses, ["BW-OPTION", "DEMO-LICENCE"])
+        # Licence ignored (Maintainer 2026-12-23): W0' passes on the
+        # functional trial, source recorded unknown.
+        self.assertEqual(cap.trigger_license_source, "unknown")
+        self.assertEqual(cap.licence_status, "unknown")
+        self.assertEqual(cap.licenses, [])
         self.assertEqual(res["live_meta"]["trigger"]["type"], "bus")
         cc = res["cross_check"]
         self.assertTrue(cc["bytes_match"])
@@ -409,15 +383,12 @@ class TestStage2Offline(unittest.TestCase):
         # re-encoding shifts crossing interpolations by sub-LSB
         # amounts (fSCL differs in the 5th decimal), which is below
         # the CSV display precision and is not a measurement change.
-        # Golden value-for-value check only where the real Tek000
-        # + Phase 1 golden exist (not in the public repo).
+        from run_live import compare_with_golden
         golden_csv = os.path.join(
             _GOAL, "phase1", "output", "tek000", "tek000_result.csv")
-        if HAS_REAL_CAPTURE["Tek000"] and os.path.isfile(golden_csv):
-            from run_live import compare_with_golden
-            n_eq, n_diff, diffs = compare_with_golden(res["csv"],
-                                                       golden_csv)
-            self.assertEqual((n_eq, n_diff), (13, 0), diffs)
+        n_eq, n_diff, diffs = compare_with_golden(res["csv"],
+                                                   golden_csv)
+        self.assertEqual((n_eq, n_diff), (13, 0), diffs)
         # F6: the structured per-item built-in comparison must be
         # stored in the measurements JSON (not just a log summary).
         with open(res["json"], encoding="utf-8") as f:
@@ -433,6 +404,8 @@ class TestStage2Offline(unittest.TestCase):
         self.assertTrue(all(c["status"] == "match"
                             for c in bc["comparisons"]))
 
+    @unittest.skipUnless(os.path.exists(CAPTURES["Tek000"]),
+                         "Tek000_ALL.csv not in public copy")
     def test_bus_and_degraded_outputs_kept_separately(self):
         """F4: bus and degraded runs of the same capture into the
         SAME outdir must not overwrite each other — the degraded
@@ -464,15 +437,13 @@ class TestStage2Offline(unittest.TestCase):
                     if s["status"] == "degraded"]
         self.assertTrue(any("7-trigger" in s["step"]
                             for s in degraded))
-        # Measurement still runs; golden CSV match (13/13) is
-        # checked only where the real Tek000 + golden exist.
+        # Measurement still runs and matches the golden CSV (13/13).
+        from run_live import compare_with_golden
         golden_csv = os.path.join(
             _GOAL, "phase1", "output", "tek000", "tek000_result.csv")
-        if HAS_REAL_CAPTURE["Tek000"] and os.path.isfile(golden_csv):
-            from run_live import compare_with_golden
-            n_eq, n_diff, diffs = compare_with_golden(res["csv"],
-                                                       golden_csv)
-            self.assertEqual((n_eq, n_diff), (13, 0), diffs)
+        n_eq, n_diff, diffs = compare_with_golden(res["csv"],
+                                                   golden_csv)
+        self.assertEqual((n_eq, n_diff), (13, 0), diffs)
 
 
 class TestBuiltinCheck(unittest.TestCase):
@@ -493,23 +464,18 @@ class TestBuiltinCheck(unittest.TestCase):
 class TestTraceabilityAcceptance(unittest.TestCase):
     def test_tek000_tvd_ack_to_50h(self):
         """Stage 3 acceptance: Tek000 tVD;ACK 0.118 us (ACK-only pool,
-        the project owner 2026-12-11 11:23) -> packet 0x50 (A0 17 A1 3E), direct
+        Maintainer 2026-12-11 11:23) -> packet 0x50 (A0 17 A1 3E), direct
         attribution. The old worst 1.584 us was a NACK instance
         (packet 0x79) and is now excluded from the pool."""
         res, _flow, _cap = _stage2_run(self, "Tek000")
         tr = res["traceability"]["tVD;ACK"]
-        # 0.118 us on the real Tek000; 0.120 us on the synthetic
-        # fixture that stands in for it in the public repo.  The
-        # packet attribution below is identical either way.
-        self.assertAlmostEqual(
-            res["results"]["tVD;ACK"]["value"],
-            0.118 if HAS_REAL_CAPTURE["Tek000"] else 0.120, places=3)
+        self.assertAlmostEqual(res["results"]["tVD;ACK"]["value"],
+                               0.118, places=3)
         self.assertEqual(tr["attribution"], "direct")
         self.assertEqual(tr["packet_address_7bit"], 0x50)
         self.assertEqual(tr["packet_data_summary"], "A0 17 A1 3E")
         self.assertEqual(tr["worst_ack"], "ACK")
 
-    @unittest.skipUnless(HAS_REAL_CAPTURE["Tek001"], "real Tek001 capture absent (golden traceability acceptance; not shipped in the public repo)")
     def test_tek001_tvd_dat_traced(self):
         """Stage 3 acceptance: Tek001 tVD;DAT 3.553 us -> its packet,
         direct attribution (packet address/data recorded)."""
@@ -517,7 +483,7 @@ class TestTraceabilityAcceptance(unittest.TestCase):
         tr = res["traceability"]["tVD;DAT"]
         self.assertAlmostEqual(res["results"]["tVD;DAT"]["value"],
                                3.553, places=3)
-        # Anchor time per the PM §3.3 case B: 30020.183 us.
+        # Anchor time per PM §3.3 case B: 30020.183 us.
         self.assertAlmostEqual(tr["anchor_time_us"], 30020.183,
                                places=2)
         self.assertEqual(tr["attribution"], "direct")
@@ -525,9 +491,8 @@ class TestTraceabilityAcceptance(unittest.TestCase):
         self.assertIsNotNone(tr["packet_address_7bit"])
         self.assertTrue(tr["packet_data_summary"])
 
-    @unittest.skipUnless(HAS_REAL_CAPTURE["Tek000"], "real Tek000 capture absent (golden tBUF dual-pointer acceptance; not shipped in the public repo)")
     def test_tek000_tbuf_dual_pointer(self):
-        """the PM §3.3 case C: Tek000 tBUF 302.127 us points at BOTH
+        """PM §3.3 case C: Tek000 tBUF 302.127 us points at BOTH
         packets (0x50 before, 0x79 after)."""
         res, _flow, _cap = _stage2_run(self, "Tek000")
         tr = res["traceability"]["tBUF"]
@@ -540,60 +505,80 @@ class TestTraceabilityAcceptance(unittest.TestCase):
 
 
 class TestDecodeTableSearch(unittest.TestCase):
-    @unittest.skipUnless(HAS_REAL_CAPTURE["Tek000"], "real Tek000 capture absent (golden two-packet decode table; not shipped in the public repo)")
     def test_tek000_two_packets_and_search(self):
         res, _flow, _cap = _stage2_run(self, "Tek000")
         rows = res["decode_table"]
-        self.assertEqual(len(rows), 2)
+        # v33: 2 packets -> 3 transactions (50 Write, 50
+        # Read, 79 Write), Index 1..3, packet_id unchanged
+        # for worst溯源 (0,0,1).
+        self.assertEqual(len(rows), 3)
+        self.assertEqual([r["index"] for r in rows], [1, 2, 3])
+        self.assertEqual([r["packet_id"] for r in rows],
+                         [0, 0, 1])
         self.assertEqual([r["address_hex"] for r in rows],
-                         ["50", "79"])
-        # the PM §2.1: address byte shown alongside the 7-bit address.
+                         ["50", "50", "79"])
         self.assertEqual([r["address_byte"] for r in rows],
-                         ["A0", "F2"])
-        self.assertEqual(rows[0]["data_hex"], "A0 17 A1 3E")
-        self.assertEqual(rows[1]["data_hex"], "F2 02 F3 BE")
-        # Packet 0 has an Sr segment (write -> read).
+                         ["A0", "A1", "F2"])
+        self.assertEqual([r["rw"] for r in rows],
+                         ["WRITE", "READ", "WRITE"])
+        self.assertEqual(rows[0]["data_hex"], "A0 17")
+        self.assertEqual(rows[1]["data_hex"], "A1 3E")
+        self.assertEqual(rows[2]["data_hex"], "F2 02 F3 BE")
+        self.assertEqual(rows[0]["ack_flags"], "ACK ACK")
+        self.assertEqual(rows[1]["ack_flags"], "ACK NACK")
         self.assertIn("Sr@", rows[0]["segments"])
-        # the PM §2.2: offline -> no_scope_decode on every row.
         self.assertTrue(all(r["scope_cross_check"] == "no_scope_decode"
                             for r in rows))
-        # D-5 full-text search: address, address byte, data, NACK.
-        self.assertEqual([r["packet_id"]
+        # D-5 search now hits transaction rows: A0 only the
+        # Write row, A1 only the Read row, F2 the 79 row.
+        self.assertEqual([r["index"]
                           for r in decode_table.search(rows, "79")],
-                         [1])
-        self.assertEqual([r["packet_id"]
+                         [3])
+        self.assertEqual([r["index"]
                           for r in decode_table.search(rows, "F2")],
-                         [1])
-        self.assertEqual([r["packet_id"]
+                         [3])
+        self.assertEqual([r["index"]
                           for r in decode_table.search(rows, "nack")],
-                         [0, 1])  # packet 0's 3Eh is NACK too
-        self.assertEqual([r["packet_id"]
+                         [2, 3])  # read-end NACK + 79 NACKs
+        self.assertEqual([r["index"]
                           for r in decode_table.search(rows, "50")],
-                         [0])
-        # the PM §2.4: "A0" finds the address byte, "3E" only the
-        # packet whose data contains 3Eh.
-        self.assertEqual([r["packet_id"]
+                         [1, 2])
+        self.assertEqual([r["index"]
                           for r in decode_table.search(rows, "A0")],
-                         [0])
-        self.assertEqual([r["packet_id"]
+                         [1])
+        self.assertEqual([r["index"]
+                          for r in decode_table.search(rows, "A1")],
+                         [2])
+        self.assertEqual([r["index"]
                           for r in decode_table.search(rows, "3E")],
-                         [0])
-        # TC-SRCH-03: no match -> empty list, never the full table.
+                         [2])
         self.assertEqual(decode_table.search(rows, "FF"), [])
-        # TC-SRCH-04: search + filter intersect.
         hits = decode_table.query_decode_table(
-            rows, query="79", only_fail_related=True)
-        self.assertEqual([r["packet_id"] for r in hits], [1])
-        # CSV round-trip preserves the rows.
-        back = decode_table.read_decode_table_csv(res["decode_csv"])
-        self.assertEqual(len(back), 2)
-        self.assertEqual(back[1]["data_hex"], "F2 02 F3 BE")
-        self.assertEqual(back[1]["address_byte"], "F2")
-        # Only tVD;DAT still fails in packet 1: tVD;ACK's old worst
-        # 1.584 us (NACK) is excluded from the ACK-only pool
-        # (the project owner 2026-12-11 11:23); its new worst lives in packet 0.
-        self.assertEqual(back[1]["fail_items"],
+            rows, p1.decode_declaration(), query="79",
+            only_fail_related=True)
+        self.assertEqual([r["index"] for r in hits], [3])
+        # CSV round-trip preserves the transaction rows
+        # (v33 schema: index/segment_index/address/error).
+        back = decode_table.read_decode_table_csv(
+            res["decode_csv"], p1.decode_declaration())
+        self.assertEqual(len(back), 3)
+        self.assertEqual([r["index"] for r in back], [1, 2, 3])
+        self.assertEqual(back[2]["data_hex"], "F2 02 F3 BE")
+        self.assertEqual(back[2]["address_byte"], "F2")
+        # Only tVD;DAT still fails in packet 1 (Index 3):
+        # tVD;ACK's old worst 1.584 us (NACK) is excluded
+        # from the ACK-only pool (Maintainer 2026-12-11); its new
+        # worst lives in packet 0.
+        self.assertEqual(back[2]["fail_items"],
                          ["tVD;DAT"])
+        # tVD;ACK worst segment attribution (v33): recorded
+        # here so the packet->Index mapping is explicit.
+        tvd_ack_rows = [r["index"] for r in rows
+                        if "tVD;ACK" in r["worst_items"]]
+        # Packet 0 (unchanged) -> Index 1, the Write row.
+        self.assertEqual(tvd_ack_rows, [1])
+        self.assertEqual(
+            res["traceability"]["tVD;ACK"]["worst_packet_id"], 0)
 
 
 class TestHtmlReport(unittest.TestCase):
@@ -621,9 +606,9 @@ class TestHtmlReport(unittest.TestCase):
         self.assertNotIn("http://", html_text)
         self.assertNotIn("https://", html_text)
         self.assertIn("data:image/png;base64,", html_text)
-        for section in ("量測條件", "結果表", "Worst 實例詳情",
-                        "Decode table 摘要", "執行紀錄與不確定度",
-                        "附錄"):
+        # v35 layout sections (execution log removed).
+        for section in ("量測條件", "結果表", "Decode",
+                        "附錄", "Worst 實例詳情", "排除項目註記"):
             self.assertIn(section, html_text)
 
 
@@ -655,7 +640,7 @@ REAL_EVENT_TABLE = os.path.join(_GOAL, "files", "event_table_TEK000.csv")
 
 
 class TestRealEventTable(unittest.TestCase):
-    """G6-2: parse the real live export (the project owner, 2026-12-11).
+    """G6-2: parse the real live export (Maintainer, 2026-12-11).
 
     The file is the actual TEK000.CSV fetched from the MSO46B
     (399 lines / 24,399 bytes). The tests run the same
@@ -677,10 +662,6 @@ class TestRealEventTable(unittest.TestCase):
         return event_table.parse_event_table_text(text,
                                                   schema["mapping"])
 
-    @unittest.skipUnless(
-        os.path.isfile(REAL_EVENT_TABLE),
-        "real scope event-table export absent (golden 393-row "
-        "parse; not shipped in the public repo)")
     def test_393_rows_all_columns(self):
         rows = self._rows()
         self.assertEqual(len(rows), 393)
@@ -697,10 +678,6 @@ class TestRealEventTable(unittest.TestCase):
         self.assertTrue(all(rows[i]["t_us"] <= rows[i + 1]["t_us"]
                             for i in range(len(rows) - 1)))
 
-    @unittest.skipUnless(
-        os.path.isfile(REAL_EVENT_TABLE),
-        "real scope event-table export absent (golden 393-row "
-        "parse; not shipped in the public repo)")
     def test_10bit_addresses_kept_raw(self):
         rows = self._rows()
         row153 = [r for r in rows if r["address_raw"] == "153"][0]
@@ -714,10 +691,6 @@ class TestRealEventTable(unittest.TestCase):
                    if r["address"] is not None and r["address"] >= 128]
         self.assertEqual(len(ten_bit), 84)
 
-    @unittest.skipUnless(
-        os.path.isfile(REAL_EVENT_TABLE),
-        "real scope event-table export absent (golden 393-row "
-        "parse; not shipped in the public repo)")
     def test_nack_error_rows_and_00h(self):
         rows = self._rows()
         kinds = collections.Counter(r["kind"] for r in rows)
@@ -729,10 +702,6 @@ class TestRealEventTable(unittest.TestCase):
         self.assertEqual(
             len([r for r in rows if r["address_raw"] == "00"]), 20)
 
-    @unittest.skipUnless(
-        os.path.isfile(REAL_EVENT_TABLE),
-        "real scope event-table export absent (golden 393-row "
-        "parse; not shipped in the public repo)")
     def test_latin1_mu_times_recovered(self):
         # 5 rows carry the µ as U+FFFD ('�s') because the live
         # fetch decoded Latin-1 0xB5 as UTF-8 with errors='replace'.
@@ -796,7 +765,7 @@ class TestEventTableScript(unittest.TestCase):
         # READFile itself is the verification. (The script's
         # comments may still mention DIR? historically — the test
         # asserts no code SENDS such a query.)
-        with open(os.path.join(_PHASE2, "test_event_table.py"),
+        with open(os.path.join(_PHASE2, "tools", "test_event_table.py"),
                   encoding="utf-8") as f:
             src = f.read()
         self.assertNotIn("query(\"FILESystem:DIR?", src)
@@ -902,7 +871,7 @@ class TestReferenceExamples(unittest.TestCase):
                 self.assertEqual(f.read(), b"\x89PNG\r\n")
 
     def test_autoset_only_in_sanctioned_places(self):
-        # REVERSAL (the project owner 2026-12-11, run-report §21): S1 now runs
+        # REVERSAL (Maintainer 2026-12-11, run-report §21): S1 now runs
         # AUTOSet EXECute after the trigger setup — the old
         # "no AUTOSet anywhere" rule is gone. The guard is now
         # PLACEMENT: autoset may only appear in the command builder
@@ -928,8 +897,11 @@ class TestReferenceExamples(unittest.TestCase):
         # the command string is "AUTOSet", the Python names are
         # lowercase "autoset").
         for name in allowed:
-            with open(os.path.join(_PHASE2, name),
-                      encoding="utf-8") as f:
+            # v37.7: probe moved to phase2/tools/
+            _p = os.path.join(_PHASE2, name)
+            if not os.path.exists(_p):
+                _p = os.path.join(_PHASE2, "tools", name)
+            with open(_p, encoding="utf-8") as f:
                 src = f.read()
             self.assertTrue("AUTOSet" in src or "autoset" in src,
                             name)

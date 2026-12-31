@@ -21,42 +21,68 @@ with YMULT chosen so the full-scale range covers the data (the
 instrument's real YMULT depends on CH<x>:SCAle; here it is computed
 from the data range, which is exactly what a correct round-trip
 requires — the test asserts volts_out == volts_in within 1 LSB).
+
+Stage 1.7: this module is the platform architecture only. The
+protocol-specific scripted content (bus-trigger VALue storage,
+bus write handling, bus/decode readbacks) lives in the protocol
+pack (phase1/i2c_fake_content.py) behind a content object;
+FakeSession delegates bus writes/replies to it. Constructor
+API and scripted behaviour are unchanged.
+
+Stage 1.8 (Verifier F-B): the content object is an explicit
+injection point -- FakeSession(..., content=pack.fake_content())
+-- and the product composition root (run_live) injects it
+through the pack interface. Omitting `content` keeps the
+historical pack content default so existing test-double
+callers are unchanged; a second protocol injects its own
+content object (handle_write(cmd, errors) / replies() /
+bus_trigger_ok) instead of editing this platform double.
 """
+import os
 import re
+import sys
 
 import numpy as np
 
 from live_session import build_ieee488_block
 
+# Protocol-pack content ships in the sibling phase1/ directory
+# (package layout: phase1/ + phase2/); resolve relative to this
+# file, like cursors/gui_model resolve the engine.
+_PHASE1 = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                       "..", "phase1")
+if _PHASE1 not in sys.path:
+    sys.path.insert(0, _PHASE1)
+from i2c_fake_content import I2CFakeContent, scope_binstr  # noqa: E402,F401
+
 DEFAULT_IDN = "TEKTRONIX,MSO46B,C000000,CF:91.1CT FV:2.28.19-release.113"
-# Real LICense:LIST? reply from the project owner's MSO46B (2026-12-10 17:19),
-# verbatim. NOTE: there is NO SUP4-SREMBD in the list — only
-# BW-OPTION and DEMO-LICENCE. The demo unit's I2C decode/trigger
-# capability comes from DEMO-LICENCE; it must NOT be attributed to
-# SUP4-SREMBD (G2 attribution stays Phase 3). The offline double
-# mirrors the real instrument, so a passing W0' here records
-# trigger_license_source = "DEMO-LICENCE".
+
+# v32: scripted *IDN? per supported model (12 MSO + 2 MDO).
+# Serial/firmware are obvious test-double values, never a
+# claim about a real unit.
+SUPPORTED_MODELS_IDN = {
+    model: "TEKTRONIX,%s,C000001,CF:91.1CT FV:v0.0.0-test-double"
+           % model
+    for model in ("MSO22", "MSO24", "MSO44", "MSO44B", "MSO46",
+                  "MSO46B", "MSO54", "MSO54B", "MSO56", "MSO56B",
+                  "MSO58", "MSO58B", "MDO32", "MDO34")
+}
+
+
+def fake_idn(model):
+    return SUPPORTED_MODELS_IDN[model]
+# Real LICense:LIST? reply from Maintainer' MSO46B (2026-12-10 17:19),
+# verbatim, kept only as a legacy fixture. Since Maintainer'
+# 2026-12-23 ruling the live flow never queries LICense:LIST?
+# (ignored on every model; W0' decides capability and the
+# licence source is recorded "unknown"), so a passing W0' here
+# records trigger_license_source = "unknown", NOT DEMO-LICENCE.
 DEFAULT_LICENSES = (
     "BW-OPTION:License; 1.5 GHz bandwidth on 4 Series oscilloscope; "
-    "Node Locked,DEMO-LICENCE:License; demo unit "
+    "Node Locked,DEMO-LICENCE:License; Tektronix internal demo unit "
     "software license; turns on designated hardware and software "
     "features for indefinite period; Node Locked")
 
-
-def scope_binstr(qstring, width):
-    """Model how the real scope stores an I2C trigger VALue QString
-    (4-5-6 manual pp.1638/1640; v10 probe run 2026-12-11 14:44).
-    Only 0, 1, X are legal; the string is right-aligned into the
-    field and X-padded on the left (manual example: "1011" is
-    stored as "XXX1011"). Any other character is stored as X:
-    writing hex "50" stores "XXXXXX0" and "17" stores "XXXXXX1X"
-    — which is how the v10 probe proved the old hex format wrong.
-    An over-long string keeps its rightmost `width` characters."""
-    s = "".join(c if c in "01X" else "X"
-                for c in qstring.strip().strip('"').upper())
-    if len(s) >= width:
-        return s[-width:]
-    return "X" * (width - len(s)) + s
 
 
 class FakeSession:
@@ -66,7 +92,7 @@ class FakeSession:
 
     def __init__(self, t, scl_v, sda_v, idn=DEFAULT_IDN,
                  licenses=DEFAULT_LICENSES, max_samplerate=6.25e9,
-                 bus_trigger_ok=True, event_table_text=None,
+                 bus_trigger_ok=None, event_table_text=None,
                  builtin_values=None, evmsg_empty=None, esr=0,
                  available_sources="CH1,CH2", display_off=(),
                  error_commands=None,
@@ -75,11 +101,16 @@ class FakeSession:
                  autoset_overrides=None,
                  wfm_files=None, scope_dirs=None,
                  scope_files=None, scope_cwd="C:/",
-                 record_length_cap=None):
+                 record_length_cap=None, content=None,
+                 initial_events=None, mdo3=False,
+                 bandwidth_hz=None, bandwidth_reject=False,
+                 mso2_preamble=False):
         self.t = np.asarray(t, dtype=float)
         self.waves = {1: np.asarray(scl_v, dtype=float),
                       2: np.asarray(sda_v, dtype=float)}
         self.idn = idn
+        _parts = [x.strip() for x in str(idn).split(",")]
+        self.model = _parts[1] if len(_parts) > 1 else None
         self.licenses = licenses
         self.max_samplerate = max_samplerate
         # Probe model per channel, as CH<x>:PRObe:ID? would report
@@ -102,14 +133,22 @@ class FakeSession:
         # type, so the double tracks the last written type instead
         # of a static reply (run-report §21).
         self._trigger_type = "EDGE"
-        # I2C trigger VALue storage (run-report §22): the real scope
-        # stores ADDRess/DATa VALue as binary strings with X for
-        # don't-care (manual pp.1638/1640). Unwritten fields read
-        # back all-X — exactly what the project owner's LRN_CMP table showed for
-        # the never-written Trigger B ("XXXXXXX"/"XXXXXXXX").
-        self._i2c_addr_value = "XXXXXXX"
-        self._i2c_data_value = "XXXXXXXX"
-        self._i2c_data_size = 1
+        # Protocol-pack scripted content (stage 1.7, injection
+        # point stage 1.8 F-B): bus-trigger VALue storage etc.
+        # live in the pack content object; this session only
+        # delegates (see handle_write/replies in
+        # phase1/i2c_fake_content.py). `content` injects a
+        # pack-supplied object; omitting it keeps the historical
+        # pack default. An explicitly passed bus_trigger_ok
+        # overrides the content object's flag either way
+        # (None = not passed, content/default decides: True).
+        if content is None:
+            content = I2CFakeContent(
+                bus_trigger_ok=True if bus_trigger_ok is None
+                else bus_trigger_ok)
+        elif bus_trigger_ok is not None:
+            content.bus_trigger_ok = bus_trigger_ok
+        self._content = content
         # Acquisition state (run-report §22): the probe logs
         # ACQuire:STATE? / STOPAfter? beside TRIGger:STATE? so the
         # ARMED->SAVE cycling seen live can be told apart from a
@@ -125,11 +164,14 @@ class FakeSession:
         self._autoset_overrides = dict(autoset_overrides or {})
         self._autoset_applied = False
         # Display state per channel (DISPlay:GLOBal:CH<x>:STATE?).
-        # The flow turns both channels on in step 3 (the project owner's S1
+        # The flow turns both channels on in step 3 (Maintainer' S1
         # sequence step 2); the double tracks the writes so a test
         # can prove the enable flips a display-off channel on.
         self._display_on = {1, 2} - set(display_off)
         self.record_length = len(self.t)
+        # connect_with_fallback attaches connection_info here in
+        # fake tests, same attribute as LiveSession.
+        self.connection_info = None
         self.samplerate = 1.0 / float(np.median(np.diff(self.t)))
         # Record-length cap model (run-report §29): when set, the
         # fake tracks HORizontal:RECOrdlength / SCAle writes like
@@ -140,6 +182,14 @@ class FakeSession:
         # legacy scripted readbacks (len(t) / waveform dt) so
         # golden comparisons are untouched.
         self.record_length_cap = record_length_cap
+        # MSO2 preamble model (v30, MSO24 live 2026-12-23): the
+        # 2 Series answers WFMOutpre? (HEADer 0, bare) with the
+        # same 25-token order as 4-5-6 but VERBose-OFF
+        # abbreviated enums — BIN/INT/LIN/VEC instead of
+        # BINARY/INTEGER/LINEAR/VECTOR. Default False keeps the
+        # MSO46B full-length form (golden path unchanged).
+        self.mso2_preamble = (mso2_preamble
+                              or self.model in ("MSO22", "MSO24"))
         self._horizontal_record_length = None
         self._horizontal_scale = None
         self.log = []
@@ -156,8 +206,8 @@ class FakeSession:
         # bus_trigger_ok=False simulates the G2-false instrument: any
         # TRIGger:A:BUS write queues an error in the error queue, so
         # verify_bus_trigger_functional() sees it via EVMsg? and the
-        # flow must take the degraded path.
-        self.bus_trigger_ok = bus_trigger_ok
+        # flow must take the degraded path. The flag itself is held
+        # by the pack content object (property below forwards).
         # EVMsg? reply when the error queue is empty. Default is the
         # old-style '0, "No events to report"'; pass the real-instrument
         # reply '1,"No events to report - new events pending *ESR?"'
@@ -201,6 +251,45 @@ class FakeSession:
         self.scope_files = dict(scope_files or {})
         self.scope_cwd = scope_cwd
         self.waveform_gating = None
+        # MDO3 model (Maintainer 2026-12-23, MDO34 acceptance): the
+        # 3 Series MDO has no LICense:LIST? header -- querying it
+        # queues 113 Undefined header + 420 Query UNTERMINATED
+        # (CME|QYE, ESR 36) and returns no reply, modelled here
+        # as an empty reply plus the queued events (a real VISA
+        # read would time out; the queue/ESR state is what the
+        # regression asserts). The event queue also carries the
+        # informational 401 Power on. With mdo3=True those events
+        # are pre-queued exactly as the stale queue that failed
+        # step 0.5-default-setup, so the flow must drain them at
+        # connect and never query LICense:LIST? again. The IDN
+        # v32: MDO32/MDO34 are supported via the MDO3 path;
+        # mdo3 auto-derives from the IDN model (explicit
+        # mdo3=True still models the stale-queue acceptance
+        # state on any IDN).
+        self.mdo3 = mdo3 or self.model in ("MDO32", "MDO34")
+        if initial_events:
+            self._errors.extend(initial_events)
+        if mdo3:
+            # Explicit acceptance-state modelling only; an
+            # auto-derived MDO fake starts with a clean queue.
+            self._errors.extend([
+                '113,"Undefined header; Command not found; '
+                'LICense:LIST?"',
+                '420,"Query UNTERMINATED"',
+                '401,"Power on"'])
+            self.esr |= 0x20 | 0x04  # CME + QYE = ESR 36
+        # Channel bandwidth model: BANdwidth writes are tracked
+        # per channel; BANdwidth? returns the realized Hz
+        # (FULl -> bandwidth_hz full value, default 500 MHz;
+        # "20" -> 20.0000E+06). bandwidth_hz={ch: hz} overrides
+        # the realized value a 20 MHz write lands on (wrong-unit /
+        # geometric-rounding mismatch tests); bandwidth_reject
+        # queues an execution error on the write (rejection path).
+        self._bandwidth_full_hz = 500.0e6
+        self._bandwidth = {1: self._bandwidth_full_hz,
+                           2: self._bandwidth_full_hz}
+        self._bandwidth_override = dict(bandwidth_hz or {})
+        self._bandwidth_reject = bandwidth_reject
 
     # -- instrument filesystem helpers --------------------------------
     @staticmethod
@@ -238,6 +327,16 @@ class FakeSession:
         return names
 
     # -- LiveSession-compatible API -----------------------------------
+    @property
+    def bus_trigger_ok(self):
+        """Held by the pack content object (stage 1.7); forwarded
+        so the historical attribute keeps working read/write."""
+        return self._content.bus_trigger_ok
+
+    @bus_trigger_ok.setter
+    def bus_trigger_ok(self, value):
+        self._content.bus_trigger_ok = value
+
     def write(self, cmd):
         self.log.append((">", cmd))
         if cmd == "*CLS":
@@ -260,37 +359,20 @@ class FakeSession:
             self.stopped = False
         elif cmd.startswith("ACQuire:STOPAfter "):
             self._stop_after = cmd.rsplit(" ", 1)[1]
-        elif cmd.startswith(
-                "TRIGger:A:BUS:B1:I2C:ADDRess:VALue "):
-            # Scope stores the QString right-aligned, X-padded, with
-            # non-binary characters as X (scope_binstr, run-report
-            # §22). The flow now writes 7-bit binary ("1010000").
-            self._i2c_addr_value = scope_binstr(
-                cmd.split(" ", 1)[1], 7)
-            if not self.bus_trigger_ok:
-                self._errors.append(
-                    '222, "Data out of range; '
-                    'TRIGger:A:BUS:B1:I2C"')
-        elif cmd.startswith("TRIGger:A:BUS:B1:I2C:DATa:SIZe "):
-            self._i2c_data_size = int(cmd.rsplit(" ", 1)[1])
-            if not self.bus_trigger_ok:
-                self._errors.append(
-                    '222, "Data out of range; '
-                    'TRIGger:A:BUS:B1:I2C"')
-        elif cmd.startswith("TRIGger:A:BUS:B1:I2C:DATa:VALue "):
-            self._i2c_data_value = scope_binstr(
-                cmd.split(" ", 1)[1], 8 * self._i2c_data_size)
-            if not self.bus_trigger_ok:
-                self._errors.append(
-                    '222, "Data out of range; '
-                    'TRIGger:A:BUS:B1:I2C"')
+        elif cmd.startswith("TRIGger:A:BUS"):
+            # Protocol-pack content (stage 1.7): bus-trigger VALue
+            # storage + G2-false rejection queueing, verbatim in
+            # the pack. No intervening platform branch matches a
+            # bus write, so delegating here (where the first bus
+            # branch historically sat) is behaviour-identical.
+            self._content.handle_write(cmd, self._errors)
         elif cmd.startswith("MEASUrement:DELete"):
             # 4-5-6 manual p.744: DELete REQUIRES <QString>
             # "MEAS<NR1>". A bare DELete (or a non-QString argument)
             # is a command error (CME, ESR 0x20) on the real scope —
             # this validation caught the S1 step-2 defect
             # (run-report §17); without it the fake silently
-            # accepted the bad command and the bug reached the project owner's PC.
+            # accepted the bad command and the bug reached Maintainer' PC.
             if not re.match(r'^MEASUrement:DELete "MEAS\d+"$', cmd):
                 self._errors.append(
                     '-109, "Missing parameter; MEASUrement:DELete '
@@ -309,7 +391,7 @@ class FakeSession:
             # attached the termination is fixed by the probe
             # hardware and the write is rejected with error 241
             # "Hardware missing" (manual p.1772) -- this models
-            # the S1 step-3 live failure (run-report §20): the project owner's
+            # the S1 step-3 live failure (run-report §20): Maintainer'
             # probe run 2026-12-11 11:43 showed CH1/CH2:TERmination
             # 1.0E6 rejected with 241/EXE while both channels had
             # TPP1000 attached. The flow must therefore skip the
@@ -322,30 +404,65 @@ class FakeSession:
                     '241, "Hardware missing; Invalid termination '
                     'value; %s"' % cmd)
                 self.esr |= 0x10
-        elif cmd.startswith("TRIGger:A:BUS") and not self.bus_trigger_ok:
-            self._errors.append(
-                '222, "Data out of range; TRIGger:A:BUS:B1:I2C"')
+        elif re.match(r"^CH[12]:BANdwidth ", cmd):
+            ch = int(cmd[2])
+            arg = cmd.rsplit(" ", 1)[1]
+            if self._bandwidth_reject:
+                self._errors.append(
+                    '221,"Settings conflict; %s"' % cmd)
+                self.esr |= 0x10
+            elif arg.upper().startswith("FUL"):
+                self._bandwidth[ch] = self._bandwidth_full_hz
+            elif self.mdo3 and arg == "20":
+                # Wrong-unit write on MDO3 (manual p.221 wants
+                # 20E6 Hz): lands at ~20 Hz, so the flow's
+                # readback verification must reject it.
+                self._bandwidth[ch] = 20.0
+            elif not self.mdo3 and arg.upper() == "20E6":
+                # Wrong-unit write on MSO (manual wants 20):
+                # geometric rounding lands on full bandwidth.
+                self._bandwidth[ch] = self._bandwidth_full_hz
+            else:
+                # "20" (MSO) / "20E6" (MDO3) -> 20 MHz realized,
+                # unless the test overrides the landed value.
+                self._bandwidth[ch] = self._bandwidth_override.get(
+                    ch, 20.0e6)
         elif cmd.startswith("TRIGger:A:TYPe "):
             self._trigger_type = cmd.rsplit(" ", 1)[1]
         elif cmd == "AUTOSet EXECute":
             self._autoset_applied = True
             # The real scope replaces a BUS trigger with EDGE on
-            # Autoset (v10 probe run 2026-12-11 14:44; the project owner's
+            # Autoset (v10 probe run 2026-12-11 14:44; Maintainer'
             # record 14:56:16 -> 14:56:23 manual BUS restore). Model
             # the flip so the flow's step_autoset guard (re-write
             # the Bus trigger, re-read TYPe?) is exercised offline:
             # the re-write sets _trigger_type back to BUS. The EDGE
             # path is unaffected (EDGE -> EDGE is a no-op).
             self._trigger_type = "EDGE"
+        elif re.match(r"^SELect:CH[12] ", cmd):
+            ch = int(cmd[len("SELect:CH")])
+            if cmd.rsplit(" ", 1)[1].upper() in ("ON", "1"):
+                self._display_on.add(ch)
+            else:
+                self._display_on.discard(ch)
         elif re.match(r"^DISPlay:GLOBal:CH[12]:STATE ", cmd):
             ch = int(cmd[len("DISPlay:GLOBal:CH")])
             if cmd.rsplit(" ", 1)[1].upper() in ("ON", "1"):
                 self._display_on.add(ch)
             else:
                 self._display_on.discard(ch)
-        elif cmd.startswith("HORizontal:RECOrdlength "):
+        elif (cmd.startswith("HORizontal:RECOrdlength ") or cmd.startswith("HORizontal:MODE:RECOrdlength ")):
             if self.record_length_cap is not None:
                 requested = int(float(cmd.rsplit(" ", 1)[1]))
+                if self.mdo3:
+                    # Discrete values only (manual p.339).
+                    for _v in (1000, 10000, 100000, 1000000,
+                               5000000, 10000000):
+                        if requested <= _v:
+                            requested = _v
+                            break
+                    else:
+                        requested = 10000000
                 self._horizontal_record_length = min(
                     requested, self.record_length_cap)
                 # An explicit setup write AFTER Autoset supersedes
@@ -368,7 +485,12 @@ class FakeSession:
                         "HORizontal:SAMPLERate?", None)
         elif cmd.startswith("MEASUrement:MEAS") and ":TYPe " in cmd:
             slot = int(cmd.split(":MEAS", 1)[1].split(":", 1)[0])
-            self._meas_slots[slot] = cmd.split(":TYPe ", 1)[1].strip()
+            mtype = cmd.split(":TYPe ", 1)[1].strip()
+            # MDO3 type names -> canonical builtin keys.
+            mtype = {"FREQuency": "FREQUENCY",
+                     "PERIod": "PERIOD", "RISe": "RISETIME",
+                     "FALL": "FALLTIME"}.get(mtype, mtype)
+            self._meas_slots[slot] = mtype
         elif cmd.startswith("FILESystem:MKDir "):
             path = self._norm_scope_path(cmd.split(" ", 1)[1])
             if self._scope_lookup(path) is not None:
@@ -423,6 +545,16 @@ class FakeSession:
                         else name
                     self.scope_files[path] = bytes(
                         self.wfm_files.get(ch, b""))
+        else:
+            # No platform branch matched: offer the write to
+            # the injected pack content (stage 1.8 F-B). The
+            # shipped pack content returns False for anything
+            # that is not its bus write (handled at the
+            # historical branch above), so unknown writes stay
+            # silently ignored exactly as before; an injected
+            # content object can claim its own commands here.
+            # Platform branches keep precedence.
+            self._content.handle_write(cmd, self._errors)
         # Injected instrument errors (see __init__): a mapped command
         # queues its EVMsg? text and sets its ESR error bits. *CLS is
         # exempt -- it clears errors, it never raises one.
@@ -530,7 +662,7 @@ class FakeSession:
             "CH2:PRObe:ID?": self.probe_ids[1],
             "CH1:PRObe:GAIN?": "1.0",
             "CH2:PRObe:GAIN?": "1.0",
-            # Live readbacks with TPP1000 attached (the project owner's probe run
+            # Live readbacks with TPP1000 attached (Maintainer' probe run
             # 2026-12-11 11:43): 250 kOhm on both channels, unchanged
             # by the rejected TERmination write. The flow reads these
             # back (and records them) instead of writing TERmination
@@ -545,22 +677,11 @@ class FakeSession:
             "HORizontal:SCAle?": "4.000000E-05",
             "HORizontal:RECOrdlength?": str(self.record_length),
             "HORizontal:SAMPLERate?": repr(self.samplerate),
-            # Bus trigger + decode readbacks (S1: B1, ADDRANDDATA,
-            # address 0x50, data 0x17, thresholds 2.5 V). The VALue
-            # readbacks are the stored binary strings (run-report
-            # §22): the flow writes "1010000"/"00010111" and the
-            # scope returns them verbatim; unwritten they are all-X.
+            # Dynamic trigger type (tracked from TYPe writes;
+            # Autoset flips it to EDGE -- see write()).
             "TRIGger:A:TYPe?": self._trigger_type,
-            "TRIGger:A:BUS:SOUrce?": "B1",
-            "TRIGger:A:BUS:B1:I2C:CONDition?": "ADDRANDDATA",
-            "TRIGger:A:BUS:B1:I2C:ADDRess:VALue?":
-                self._i2c_addr_value,
-            "TRIGger:A:BUS:B1:I2C:DATa:VALue?":
-                self._i2c_data_value,
             "ACQuire:STATE?": "0" if self.stopped else "1",
             "ACQuire:STOPAfter?": self._stop_after,
-            "BUS:B1:I2C:CLOCk:THReshold?": "2.500000E+00",
-            "BUS:B1:I2C:DATa:THReshold?": "2.500000E+00",
             "TRIGger:STATE?": self.trigger_state,
             # Trigger-setup readbacks (S1 step-7 EDGE values: the
             # flow writes EDGE / CH1 / RISe / NORMal). TRIGger:A:TYPe?
@@ -571,7 +692,7 @@ class FakeSession:
             "TRIGger:A:EDGE:SOUrce?": "CH1",
             "TRIGger:A:EDGE:SLOPe?": "RISe",
             "TRIGger:A:MODe?": "NORMal",
-            # Live residual trigger level on the project owner's MSO46B (S1 v9
+            # Live residual trigger level on Maintainer' MSO46B (S1 v9
             # screenshot 2026-12-11 14:08: 2.32 V; step 7 does not
             # write TRIGger:A:LEVel, so the level is whatever a
             # previous session left — run-report §21).
@@ -584,7 +705,14 @@ class FakeSession:
             # the current register and clears the error bits.
             "WFMOutpre?": self._preamble(self._source_ch),
             "DATa:SOUrce:AVAILable?": self.available_sources,
+            # MDO3 bus thresholds (manual p.206).
+            "BUS:THReshold:CH1?": "2.500000E+00",
+            "BUS:THReshold:CH2?": "2.500000E+00",
         }
+        # Protocol-pack scripted replies (stage 1.7): bus-trigger
+        # and decode-threshold readbacks, keys disjoint from the
+        # platform table above.
+        table.update(self._content.replies())
         if cmd == "FILESystem:CWD?":
             return '"%s"' % self.scope_cwd
         if cmd == "FILESystem:DIR?":
@@ -597,16 +725,31 @@ class FakeSession:
             v = self.esr
             self.esr &= ~0x3C
             return str(v)
+        if re.match(r"^SELect:CH[12]\?$", cmd):
+            ch = int(cmd[len("SELect:CH")])
+            return "1" if ch in self._display_on else "0"
         if cmd.startswith("DISPlay:GLOBal:CH") and \
                 cmd.endswith(":STATE?"):
             ch = int(cmd[len("DISPlay:GLOBal:CH"):-len(":STATE?")])
             return "1" if ch in self._display_on else "0"
+        if cmd == "LICense:LIST?" and self.mdo3:
+            # No such header on MDO3: queue 113 + 420, set
+            # CME|QYE, return no usable reply (see __init__).
+            self._errors.append(
+                '113,"Undefined header; Command not found; '
+                'LICense:LIST?"')
+            self._errors.append('420,"Query UNTERMINATED"')
+            self.esr |= 0x20 | 0x04
+            return ""
+        if re.match(r"^CH[12]:BANdwidth\?$", cmd):
+            return "%.4E" % self._bandwidth[int(cmd[2])]
         if cmd in table:
             return table[cmd]
         if cmd.startswith("WFMOutpre:NR_Pt?"):
             return str(self.record_length)
         if cmd.startswith("MEASUrement:MEAS") and \
-                cmd.endswith(":RESUlts:CURRentacq:MEAN?"):
+                (cmd.endswith(":RESUlts:CURRentacq:MEAN?")
+                 or cmd.endswith(":VALue?")):
             slot = int(cmd.split(":MEAS", 1)[1].split(":", 1)[0])
             mtype = self._meas_slots.get(slot)
             if mtype is None or mtype not in self.builtin_values:
@@ -619,7 +762,8 @@ class FakeSession:
             if self._errors:
                 return self._errors.pop(0)
             return self.evmsg_empty
-        if cmd == ("DISplay:WAVEView1:CURSor:CURSOR1:VBArs:DELTa?"):
+        if cmd in ("DISplay:WAVEView1:CURSor:CURSOR1:VBArs:DELTa?",
+                   "CURSor:VBArs:DELTa?"):
             return "1.000000E-06"
         if cmd == ("DISplay:WAVEView1:CURSor:CURSOR1:WAVEform:"
                    "AVPOSition?"):
@@ -643,6 +787,12 @@ class FakeSession:
         2;16;BINARY;RI;INTEGER;LSB;<WFID>;<NR_PT>;Y;LINEAR;"s";
         <XINCR>;<XZERO>;0;"V";<YMULT>;0;0.0;TIME;ANALOG;
         0.0E+0;0.0E+0;0.0E+0;1;VECTOR (25 tokens).
+
+        mso2_preamble=True models the live MSO24 reply instead
+        (v30, 2026-12-23, HEADer 0): same 25 tokens/order,
+        abbreviated enums BIN/INT/LIN/VEC and "Ch1, ..." WFID.
+        Numeric fields still derive from the CSV so the
+        CURVe? round-trip stays exact.
         """
         v = self.waves[ch]
         dt = float(np.median(np.diff(self.t)))
@@ -651,6 +801,32 @@ class FakeSession:
         ymult = 10.0 / 65536.0
         yzero = 0.0
         yoff = 0
+        if self.mdo3:
+            # MDO3 live form (v33, MDO34 2026-12-23, HEADer 0):
+            # Appendix D order (077149806 pp.D-1..D-3), no
+            # ASC_FMT, VERBose-OFF abbreviations BIN/LINEA/TIM,
+            # trailing TIM;ANALOG;0.0E+0;0.0E+0 after YZERO.
+            # Numeric fields still derive from the CSV so the
+            # CURVe? round-trip stays exact (live YOFF was
+            # 12.8000E+3 with its own YMULT; the fake's codes
+            # are centred on 0, so YOFF stays 0 here).
+            return (
+                '2;16;BIN;RI;LSB;'
+                '"Ch%d, DC coupling, 1.0E0 V/div, %d points, '
+                'Sample mode";'
+                '%d;Y;LINEA;"s";%r;%r;0;"V";%r;%d;%r;'
+                'TIM;ANALOG;0.0E+0;0.0E+0'
+                % (ch, len(v), len(v), dt, float(self.t[0]),
+                   ymult, yoff, yzero))
+        if self.mso2_preamble:
+            return (
+                '2;16;BIN;RI;INT;LSB;'
+                '"Ch%d, DC coupling, 1.0E0 V/div, %d points, '
+                'Sample mode";'
+                '%d;Y;LIN;"s";%r;%r;0;"V";%r;%d;%r;TIME;ANALOG;'
+                '0.0E+0;0.0E+0;0.0E+0;1;VEC'
+                % (ch, len(v), len(v), dt, float(self.t[0]),
+                   ymult, yoff, yzero))
         return (
             '2;16;BINARY;RI;INTEGER;LSB;'
             '"CH%d, DC coupling, 1.0E0 V/div, %d points, Sample mode";'
@@ -669,3 +845,117 @@ class FakeSession:
         ymult = 10.0 / 65536.0
         codes = np.round(v / ymult).astype("<i2")
         return build_ieee488_block(codes.tobytes())
+
+
+class FakeVisaInstrument:
+    """One fake VISA session behind FakeResourceManager.
+
+    behaviour: an *IDN? string to answer, or an Exception to
+    raise on query. CURVe? read_raw returns an IEEE 488.2 block
+    sized by the last DATa:STOP write (2 bytes/point), so the
+    HiSLIP A/B timing probe can run offline; horizontal
+    scale/record readbacks track cmd_setup_horizontal writes.
+    """
+
+    def __init__(self, behaviour, record, event_messages=()):
+        self.behaviour = behaviour
+        self.record = record
+        self.timeout = None
+        self.read_termination = None
+        self.write_termination = None
+        self.closed = False
+        self._record_length = 625000
+        self._scale = 40e-6
+        self._data_stop = None
+        # Scripted EVMsg? queue (Verifier H1 restore check): drained
+        # one message per query, then the empty marker.
+        self._event_messages = list(event_messages)
+
+    def write(self, cmd):
+        self.record.append(cmd)
+        if (cmd.startswith("HORizontal:RECOrdlength ") or cmd.startswith("HORizontal:MODE:RECOrdlength ")):
+            self._record_length = int(float(cmd.rsplit(" ", 1)[1]))
+        elif cmd.startswith("HORizontal:SCAle "):
+            self._scale = float(cmd.rsplit(" ", 1)[1])
+        elif cmd.startswith("DATa:STOP "):
+            self._data_stop = int(cmd.rsplit(" ", 1)[1])
+
+    def query(self, cmd):
+        self.record.append(cmd)
+        if isinstance(self.behaviour, Exception):
+            raise self.behaviour
+        if cmd == "*IDN?":
+            return self.behaviour
+        if cmd == "HORizontal:SCAle?":
+            return repr(self._scale)
+        if cmd == "HORizontal:RECOrdlength?":
+            return str(self._record_length)
+        if cmd == "HORizontal:SAMPLERate?":
+            return repr(self._record_length / (self._scale * 10.0))
+        if cmd == "WFMOutpre?":
+            return "2;16;BINARY;RI"
+        if cmd == "EVMsg?":
+            if self._event_messages:
+                return self._event_messages.pop(0)
+            return '0, "No events to report"'
+        raise ValueError(
+            "FakeVisaInstrument: unscripted query %r" % cmd)
+
+    def read_raw(self):
+        points = self._data_stop or self._record_length
+        return build_ieee488_block(b"\x00\x00" * points)
+
+    def close(self):
+        self.closed = True
+
+
+class FakeResourceManager:
+    """OFFLINE TEST DOUBLE for a PyVISA ResourceManager.
+
+    behaviours maps resource string -> *IDN? reply, or an
+    Exception: raised on open when it carries _on_open=True,
+    else on query. Models the HiSLIP batch paths (Maintainer
+    2026-12-23): hislip0 answering, hislip0 failing while
+    inst0/USB answer (fallback), and enumeration listing only
+    one LAN spelling (derived-twin expansion). list_resources
+    returns the behaviour keys in insertion order.
+    """
+
+    def __init__(self, behaviours, event_messages=None):
+        self.behaviours = dict(behaviours)
+        # {resource: [EVMsg? replies]} scripted error queue per
+        # opened instrument (restore-failure tests, Verifier H1).
+        self.event_messages = dict(event_messages or {})
+        self.record = []
+        self.opened = []
+        self.closed = False
+
+    def list_resources(self):
+        return tuple(self.behaviours)
+
+    def open_resource(self, resource, open_timeout=None):
+        if resource not in self.behaviours:
+            raise RuntimeError(
+                "FakeResourceManager: unknown resource %r "
+                "(not enumerated / no behaviour scripted)"
+                % resource)
+        behaviour = self.behaviours[resource]
+        if isinstance(behaviour, Exception) and \
+                getattr(behaviour, "_on_open", False):
+            raise behaviour
+        inst = FakeVisaInstrument(
+            behaviour, self.record,
+            event_messages=self.event_messages.get(resource, ()))
+        inst.open_timeout = open_timeout
+        self.opened.append((resource, inst))
+        return inst
+
+    def close(self):
+        self.closed = True
+
+
+def fake_open_error(message):
+    """Exception a FakeResourceManager raises on open_resource."""
+    e = RuntimeError(message)
+    e._on_open = True
+    return e

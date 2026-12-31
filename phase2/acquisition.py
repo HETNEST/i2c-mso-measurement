@@ -30,10 +30,13 @@ import re
 import time
 from datetime import datetime
 
-from capability import CapabilityProfile, UnknownModelError
+from capability import UnknownModelError
+from i18n import t
 from instrument import (
-    cmd_clear_state, cmd_read_errors, cmd_default_setup,
+    cmd_clear_state, cmd_default_setup,
     cmd_setup_channel, cmd_termination_query,
+    cmd_channel_bandwidth, cmd_channel_bandwidth_query,
+    CHANNEL_BANDWIDTHS, BANDWIDTH_20MHZ_HZ,
     cmd_channel_enable, cmd_channel_enable_query,
     cmd_setup_horizontal, cmd_setup_ref_levels, cmd_setup_i2c_decode,
     cmd_setup_edge_trigger, cmd_setup_start_trigger,
@@ -43,13 +46,14 @@ from instrument import (
     cmd_channel_scale_query, cmd_horizontal_scale_query,
     cmd_horizontal_samplerate_query,
     cmd_autoset_execute, cmd_bus_threshold_query,
-    cmd_save_image, cmd_save_setup,
+    cmd_save_image, cmd_save_image_setup, cmd_save_setup,
     cmd_delete_file, cmd_read_file,
     cmd_filesystem_cwd, cmd_filesystem_cwd_query,
     cmd_filesystem_dir_query, cmd_filesystem_mkdir,
     cmd_save_waveform_gating, cmd_save_waveform_all,
-    cmd_probe_id, cmd_probe_gain, decode_threshold)
-from live_session import parse_ieee488_block, timeout_for_bytes
+    cmd_probe_id, decode_threshold)
+from live_session import (parse_ieee488_block, timeout_for_bytes,
+                          split_event_messages)
 from waveform_fetch import fetch_both_channels
 from wfm_isf import read_wfm, UnsupportedFormatError
 import builtin_check
@@ -63,6 +67,7 @@ from packetizer import build_packets
 from traceability import build_traceability
 from trigger import (verify_bus_trigger_functional,
                      degraded_trigger_plan)
+from timing_log import TimingRecorder
 
 
 class FlowError(Exception):
@@ -104,14 +109,14 @@ def parse_trigger_state(reply):
     return "other"
 
 
-CAPTURE_WINDOW_CHOICES_US = (400, 1000, 2000)
+CAPTURE_WINDOW_CHOICES_US = (400, 1000, 2000, 50000, 100000)
 CAPTURE_TARGET_DT_S = 0.64e-9
 
 
 def capture_window_targets(window_us):
     """Horizontal targets for a user-selected capture window.
 
-    the project owner 2026-12-11 17:12: GUI capture-window choices are
+    Maintainer 2026-12-11 17:12: GUI capture-window choices are
     400 us (default), 1 ms and 2 ms; the backend parameter is
     run_live.py --window-us. Timebase is window / 10 divisions.
     Record length scales with the window so dt stays at the live
@@ -121,17 +126,39 @@ def capture_window_targets(window_us):
     mode (4-5-6 Programmer Manual p.659); cmd_setup_horizontal
     already sets Manual before writing it.
     """
-    if window_us not in CAPTURE_WINDOW_CHOICES_US:
+    # v37.6: custom capture window (Maintainer 2026-12-30) -- any
+    # integer us in 100..200000 (GUI enforces the per-protocol
+    # range I2C <=10 ms / SMBus <=200 ms).
+    if not isinstance(window_us, int) or isinstance(
+            window_us, bool) or not 100 <= window_us <= 200000:
         raise ValueError(
-            "window_us must be one of %s, got %r"
-            % (CAPTURE_WINDOW_CHOICES_US, window_us))
+            "window_us must be an integer in 100..200000, got %r"
+            % (window_us,))
     window_s = window_us * 1e-6
+    if window_us >= 50000:
+        # SMBus long windows (v37): tTIMEOUT is 25-35 ms, so
+        # stretch/timeout judgement needs a 50/100 ms capture.
+        # Record target caps at 1.25 Mpts (dt 40/80 ns): the
+        # long window judges ms-scale stretch/timeout, while
+        # ns-scale timing items stay dt-limited and the
+        # sampling-uncertainty note says so. Scope record caps
+        # below the target degrade with the usual warning.
+        return {
+            "window_us": int(window_us),
+            "timebase_s_per_div": window_us / 10000000.0,
+            "record_length": 1250000,
+            "target_dt_s": window_s / 1250000.0,
+        }
+    # Points cap 3.125M (the 2 ms target): wider custom
+    # windows trade dt, recorded via target_dt_s, instead of
+    # fetching unbounded records.
+    record = min(int(round(window_s / CAPTURE_TARGET_DT_S)),
+                 3125000)
     return {
         "window_us": int(window_us),
-        "timebase_s_per_div": {400: 40e-6, 1000: 100e-6,
-                               2000: 200e-6}[window_us],
-        "record_length": int(round(window_s / CAPTURE_TARGET_DT_S)),
-        "target_dt_s": CAPTURE_TARGET_DT_S,
+        "timebase_s_per_div": window_us / 10000000.0,
+        "record_length": record,
+        "target_dt_s": window_s / record,
     }
 
 
@@ -142,7 +169,7 @@ def _autoset_needs_reapply(rec, cap, min_window_s=400e-6,
     the measurement needs. Returns [reasons] (empty = Autoset
     already meets the needs, no re-apply).
 
-    Record rule (the project owner's manual operation, scope_operation.txt
+    Record rule (Maintainer' manual operation, scope_operation.txt
     2026-12-11 14:55-14:56, run-report §22): after Autoset the
     channel scale/offset are KEPT as Autoset left them (640/680
     mV/div, 2.32/2.17 V) — the flow never re-applies channels, so
@@ -154,7 +181,7 @@ def _autoset_needs_reapply(rec, cap, min_window_s=400e-6,
         --window-us asks for a wider capture, e.g. to include
         STOP -> next START for tBUF). Autoset's 10 us/div
         (100 us window, live 2026-12-11) cannot hold a full
-        transaction; the record shows the project owner restoring the
+        transaction; the record shows Maintainer restoring the
         horizontal setup by hand after Autoset.
       * sampling interval too coarse: cap.sampling_warning (dt >
         150 ns leaves <2 samples on a 300 ns edge).
@@ -209,6 +236,14 @@ def _autoset_needs_reapply(rec, cap, min_window_s=400e-6,
                 "record length %d after Autoset is below the "
                 "selected window's %d-point target"
                 % (rl, target_record_length))
+        elif rl > 1.25 * target_record_length:
+            # v37.6: Autoset leaving a huge record (MSO58B
+            # 12.5M pts at 2 ms) inflates fetch/measure/write
+            # ~4x; re-apply horizontal to land near target.
+            reasons.append(
+                "record length %d after Autoset exceeds the "
+                "selected window's %d-point target"
+                % (rl, target_record_length))
     return reasons
 
 
@@ -218,7 +253,7 @@ def _autoset_needs_reapply(rec, cap, min_window_s=400e-6,
 # read-back, exactly as the example does.
 SCOPE_SCREENSHOT_FILE = "C:/Temp.png"
 
-# Scope-side WFM save target (the project owner 2026-12-11 16:27, run-report
+# Scope-side WFM save target (Maintainer 2026-12-11 16:27, run-report
 # §26). SAVe:WAVEform ALL appends the source to the filename
 # (manual pp.1184-1185), so this creates Temp_ch1.WFM and
 # Temp_ch2.WFM inside C:/Temp — the flow confirms the actual
@@ -309,16 +344,25 @@ def _check_errors(session, log, step, errs=None, cmd=None):
     """
     if errs is None:
         errs = session.drain_errors()
+    # Informational system events (401 Power on etc., manual
+    # System Event table; live_session.INFO_EVENT_CODES) never
+    # fail a step (Maintainer 2026-12-23). Every error code and every
+    # ESR error bit still does -- nothing else is swallowed.
+    info, errs = split_event_messages(errs)
     esr = session.check_esr()
     if not errs and esr:
         time.sleep(_ERROR_TEXT_RETRY_S)
-        errs = session.drain_errors()
+        info2, errs = split_event_messages(session.drain_errors())
+        info += info2
     if errs or esr:
         detail = "EVMsg?=%r ESR=%s" % (errs, esr)
+        if info:
+            detail += " (info events ignored: %r)" % (info,)
         if cmd is not None:
             detail = "command %r failed: %s" % (cmd, detail)
         log.record(step, "failed", detail=detail)
         raise FlowError("step %s: instrument error %s" % (step, detail))
+    return info
 
 
 # Seconds to wait before re-reading EVMsg? when the first drain was
@@ -355,16 +399,19 @@ class Stage1Flow:
                  record_length=250000, timebase_s_per_div=40e-6,
                  trigger="edge", timeout_s=60.0,
                  decode_threshold_v=None, fetch_mode="curve",
-                 hsi=None, chunk_points=None, on_progress=None,
+                 chunk_points=None, on_progress=None,
                  bus_address7=0x50, bus_data=(0x17,), bus_address10=None,
                  bus_direction="NOCARE",
                  wfm_outdir=None, wfm_stem=None, window_us=None,
-                 trigger_condition=None):
+                 trigger_condition=None,
+                 channel_bandwidth="full",
+                 thresholds_v=None, bus_address_pattern=None,
+                 include_rw_bit=False):
         self.s = session
         self.cap = capability
         self.vdd = vdd
         self.mode = mode
-        # Capture window (the project owner 2026-12-11 17:12, run-report §29):
+        # Capture window (Maintainer 2026-12-11 17:12, run-report §29):
         # an explicit window_us (run_live.py --window-us, default
         # 400) is authoritative — timebase and record-length
         # targets derive from it at dt 0.64 ns. window_us=None is
@@ -378,17 +425,19 @@ class Stage1Flow:
             self.window_us = targets["window_us"]
             self.window_target_record_length = \
                 targets["record_length"]
+            self.window_target_dt_s = targets["target_dt_s"]
             self.record_length = targets["record_length"]
             self.timebase = targets["timebase_s_per_div"]
         else:
             self.window_us = int(round(
                 timebase_s_per_div * 10 * 1e6))
             self.window_target_record_length = None
+            self.window_target_dt_s = CAPTURE_TARGET_DT_S
             self.record_length = record_length
             self.timebase = timebase_s_per_div
         self.trigger = trigger          # "edge" | "start" | "bus"
         # GUI trigger condition (manual p.1638 seven conditions;
-        # the project owner GUI ruling: blank Address/Data fields are NOT
+        # Maintainer GUI ruling: blank Address/Data fields are NOT
         # written into the trigger, both blank -> STARt — the GUI
         # model resolves the effective condition before here).
         # When set, the bus path runs with exactly this condition;
@@ -399,26 +448,35 @@ class Stage1Flow:
                                  % (trigger_condition,))
             self.trigger = "bus"
         self.trigger_condition = trigger_condition
+        # Channel bandwidth limit (Maintainer 2026-12-23): "full"
+        # (default, no limit) or "20mhz", both channels alike.
+        if channel_bandwidth not in CHANNEL_BANDWIDTHS:
+            raise ValueError(
+                "channel_bandwidth must be one of %s, got %r"
+                % (CHANNEL_BANDWIDTHS, channel_bandwidth))
+        self.channel_bandwidth = channel_bandwidth
         self.timeout_s = timeout_s
         self.decode_threshold_v = decode_threshold_v
+        # SMBus fixed thresholds (v37): (VIL, VIH) absolute
+        # volts; None = I2C 0.3/0.7 x VDD exactly as before.
+        self.thresholds_v = thresholds_v
         # Bus trigger target (S1 default: address 0x50 + data 0x17,
-        # the project owner 2026-12-11; CLI --bus-address / --bus-data override).
+        # Maintainer 2026-12-11; CLI --bus-address / --bus-data override).
         self.bus_address7 = bus_address7
         self.bus_address10 = bus_address10
+        # v37.10 wildcard trigger mask (binary 0/1/X) and
+        # Include R/W decode display (app note p.4/p.5).
+        self.bus_address_pattern = bus_address_pattern
+        self.include_rw_bit = bool(include_rw_bit)
         self.bus_data = (tuple(bus_data)
                          if bus_data is not None else None)
         self.bus_direction = bus_direction
         # fetch_mode: "curve" (VISA CURVe?; the REAL S1 default
-        # since the project owner 2026-12-11 16:53 — efficiency first — and
+        # since Maintainer 2026-12-11 16:53 — efficiency first — and
         # the offline-harness default so golden comparisons stay
-        # on the verified path), "wfm" (SAVe:WAVEform ALL +
-        # READFile, retained option via run_live.py --fetch wfm),
-        # or "hsi"
-        # (TekHSI gRPC, opt-in, supported models only — see
-        # hsi_fetch.py). hsi is a TekHSIConnect-like object, or
-        # None unless fetch_mode is "hsi".
+        # on the verified path) or "wfm" (SAVe:WAVEform ALL +
+        # READFile, retained option via run_live.py --fetch wfm).
         self.fetch_mode = fetch_mode
-        self.hsi = hsi
         # WFM route outputs: PC directory + stem for
         # <stem>_ch1.WFM / <stem>_ch2.WFM. run_live.py passes the
         # same stem finish_live_run uses for result/JSON, so one
@@ -434,6 +492,9 @@ class Stage1Flow:
         self.on_progress = on_progress
         self.log = ExecutionLog()
         self.live_meta = {}
+        # v37.5 segment timing (Maintainer 2026-12-30): flow-level
+        # segments wrapping the existing fetch timing_s detail.
+        self.timing = TimingRecorder()
 
     # -- step 0: connect (session already open by caller) -------------
     def step0_connect(self):
@@ -447,13 +508,63 @@ class Stage1Flow:
         # already answers bare, but the explicit write removes the
         # dependence on instrument state.
         self.s.write("HEADer 0")
-        self.log.record("0-connect", "done",
-                        detail="resource opened by caller; HEADer 0 set")
+        # Drain the event queue at connect (Maintainer 2026-12-23,
+        # MDO34 acceptance): stale events from a previous session
+        # (e.g. 113 Undefined header + 420 Query UNTERMINATED from
+        # an old LICense:LIST? probe, 401 Power on) must not fail
+        # step 0.5-default-setup of THIS run. They are recorded
+        # in live_meta and the log, not silently swallowed; any
+        # error raised by this run's own commands from step 0.5
+        # on is still fatal via _check_errors. Reading *ESR?
+        # clears the stale error bits (ESR=36 = CME+QYE on the
+        # MDO34) so they cannot trip a later step either.
+        stale = self.s.drain_errors()
+        stale_esr = self.s.check_esr()
+        self.live_meta["connect_event_drain"] = {
+            "events": stale, "esr_error_bits": stale_esr}
+        # Connection path / fallback into the FLOW log (Verifier L1,
+        # 2026-12-23): connect_with_fallback records the actual
+        # protocol/resource, every attempt and any fallback
+        # reason on session.connection_info, but the session
+        # transcript (sess.log) is in-memory only and never
+        # reaches an output file. Copying it here puts it in
+        # live_meta["connection"] AND the ExecutionLog, both of
+        # which write_live_outputs persists to
+        # <stem>_measurements.json (live_meta + execution_log),
+        # so "fallback 明示於 log" is checkable after the run
+        # on every entry path (GUI held session, GUI fresh
+        # connect, CLI --host/--resource) without each caller
+        # remembering to copy it. Callers that also assign
+        # live_meta["connection"] write the same dict.
+        conn = getattr(self.s, "connection_info", None)
+        conn_detail = ""
+        if conn:
+            self.live_meta["connection"] = conn
+            conn_detail = ("; connected via %s (%s)%s"
+                           % (conn.get("protocol"),
+                              conn.get("actual_resource"),
+                              "; FALLBACK: "
+                              + str(conn.get("fallback_reason"))
+                              if conn.get("fallback") else ""))
+        self.log.record(
+            "0-connect", "done",
+            detail="resource opened by caller; HEADer 0 set; "
+            "event queue drained at connect: %r (ESR error "
+            "bits %s)%s" % (stale, stale_esr, conn_detail),
+            readback={"connection": conn} if conn else None)
+        if conn and conn.get("fallback"):
+            self.log.record(
+                "0-connect", "degraded",
+                detail="FALLBACK: %s (actual %s %s; attempts %r)"
+                % (conn.get("fallback_reason"),
+                   conn.get("protocol"),
+                   conn.get("actual_resource"),
+                   conn.get("attempts")))
 
-    # -- step 0.5: default setup (the project owner 2026-12-11, run-report §21) --
+    # -- step 0.5: default setup (Maintainer 2026-12-11, run-report §21) --
     def step_default_setup(self):
         # *RST first, before any setup: S1 now starts from a known
-        # factory-default state (the project owner's sequence step 1), so a stale
+        # factory-default state (Maintainer' sequence step 1), so a stale
         # trigger, scale, or bus setup from a previous session
         # cannot leak into the measurement. *OPC? waits for the
         # reset to complete before the flow touches anything else.
@@ -462,7 +573,7 @@ class Stage1Flow:
         # and the flow's parsers depend on bare replies (step 0's
         # HEADer 0 alone would not survive the reset).
         # REVERSAL of run-report §13.2 ("live 流程不重置儀器，避免
-        # 清掉用戶設定") by the project owner 2026-12-11 14:14.
+        # 清掉用戶設定") by Maintainer 2026-12-11 14:14.
         self.s.write(cmd_default_setup())
         self.s.query("*OPC?")
         self.s.write("HEADer 0")
@@ -475,34 +586,48 @@ class Stage1Flow:
 
     # -- step 1: identify + capability check --------------------------
     def step1_identify(self):
+        # Licence is NOT queried on any model (Maintainer 2026-12-23):
+        # LICense:LIST? does not exist on the 3 Series MDO (113
+        # Undefined header + 420 Query UNTERMINATED, MDO34
+        # acceptance). Capability is decided by the W0' Bus
+        # trigger trial; licence state is recorded as unknown.
         try:
             idn = self.s.query("*IDN?")
-            lic = self.s.query("LICense:LIST?")
             sr = self.s.query("ACQuire:MAXSamplerate?")
         except Exception as e:
             self.log.record("1-identify", "failed", detail=str(e))
             raise FlowError("step 1: identification queries failed: %s" % e)
         try:
-            self.cap.identify(idn, lic, max_samplerate=float(sr))
+            self.cap.identify(idn, max_samplerate=float(sr))
         except UnknownModelError as e:
             self.log.record("1-identify", "failed", detail=str(e))
-            raise FlowError("step 1: %s" % e)
+            # User-facing refusal verbatim (Chinese, model named);
+            # no internal step prefix (Verifier F1-UX).
+            raise FlowError(str(e))
         self.live_meta.update({
             "model": self.cap.model, "firmware": self.cap.firmware,
             "serial": self.cap.serial,
-            "licenses_raw": self.cap.licenses_raw,
-            "licenses": self.cap.licenses,
+            "licence_status": "unknown",
+            "licenses_raw": None,
+            "licenses": [],
             "max_samplerate": self.cap.max_samplerate,
+            "verification_status":
+                self.cap.verification_status,
+            "model_verified_live":
+                self.cap.verification_status == "verified",
         })
-        if not self.cap.has_decode_option():
-            self.log.record("1-identify", "degraded",
-                            detail="no I2C decode licence found; "
-                            "decode table will be software-only, "
-                            "marked 'not cross-checked against scope'")
-        else:
-            self.log.record("1-identify", "done",
-                            readback={"idn": idn, "licenses": lic,
-                                      "max_samplerate": sr})
+        if self.cap.verification_status == "unverified":
+            # Known manual family, not yet live-verified:
+            # run anyway, label everywhere (Maintainer 2026-12-23).
+            self.log.record(
+                "1-identify", "degraded",
+                detail=t('acquisition.model_s_not_yet_verified_on_real') % self.cap.model)
+        self.log.record("1-identify", "done",
+                        detail="licence not queried (ignored by "
+                        "ruling); capability by W0' functional "
+                        "trial, licence source unknown",
+                        readback={"idn": idn,
+                                  "max_samplerate": sr})
         # Probe check (MSO 2 has no probe SCPI — skip and note).
         if self.cap.model_entry()["probe_query"]:
             p1 = self.s.query(cmd_probe_id(1))
@@ -530,7 +655,7 @@ class Stage1Flow:
         # the traceback showed only "EVMsg?=[] ESR=32" and hid which
         # command caused it. The drained text is now passed into
         # _check_errors so it survives into the FlowError and the log.
-        _write_all(self.s, cmd_clear_state())
+        _write_all(self.s, cmd_clear_state(model=self.cap.model))
         errs = self.s.drain_errors()
         _check_errors(self.s, self.log, "2-cleanup", errs=errs)
         self.log.record("2-cleanup", "done")
@@ -552,11 +677,12 @@ class Stage1Flow:
         tolerated 241 cannot trip a later step's check.
         """
         self.s.write(cmd)
-        errs = self.s.drain_errors()
+        _info, errs = split_event_messages(self.s.drain_errors())
         esr = self.s.check_esr()
         if not errs and esr:
             time.sleep(_ERROR_TEXT_RETRY_S)
-            errs = self.s.drain_errors()
+            _info, errs = split_event_messages(
+                self.s.drain_errors())
         if not errs and not esr:
             return {"mode": "written", "value_ohm": 1.0e6}
         if _is_termination_241(errs, esr):
@@ -579,6 +705,58 @@ class Stage1Flow:
         raise FlowError("step 3-channels: instrument error "
                         "command %r failed: %s" % (cmd, detail))
 
+    # -- channel bandwidth (Maintainer 2026-12-23) ----------------------
+    def _bandwidth_matches(self, hz):
+        """Readback criterion for the requested bandwidth.
+
+        20mhz: realized value within +/-10% of 20.0000E+06 Hz.
+        The manual calls the query reply the *approximate*
+        realized bandwidth and geometrically rounds the request
+        to an available step; available steps are geometrically
+        spaced far wider than 10% (20/50/100/200 MHz ...), so
+        +/-10% accepts the realized-value approximation while
+        rejecting a neighbouring step and a wrong-unit write
+        that landed on full bandwidth. full: realized value
+        must be clearly above the 20 MHz limit (>1.1x), i.e.
+        limiting really is off; the exact full value is
+        model/probe dependent and is recorded, not judged.
+        """
+        if hz is None:
+            return False
+        if self.channel_bandwidth == "20mhz":
+            return abs(hz - BANDWIDTH_20MHZ_HZ) \
+                <= 0.10 * BANDWIDTH_20MHZ_HZ
+        return hz > 1.1 * BANDWIDTH_20MHZ_HZ
+
+    def _write_channel_bandwidth(self, ch, step):
+        """Write CH<x>:BANdwidth for the requested choice, check
+        the error queue (a rejection is fatal and names the
+        command), read BANdwidth? back and verify the realized
+        value. A mismatch is an explicit FlowError -- never a
+        silent downgrade to another bandwidth. Returns the
+        live_meta record for the channel."""
+        cmd = cmd_channel_bandwidth(ch, self.channel_bandwidth,
+                                    model=self.cap.model)
+        self.s.write(cmd)
+        _check_errors(self.s, self.log, step, cmd=cmd)
+        raw = self.s.query(cmd_channel_bandwidth_query(ch))
+        try:
+            hz = float(str(raw).strip().split()[-1])
+        except (TypeError, ValueError, IndexError):
+            hz = None
+        if not self._bandwidth_matches(hz):
+            want = ("20 MHz (readback ~20.0000E+06 Hz)"
+                    if self.channel_bandwidth == "20mhz"
+                    else "full bandwidth (no 20 MHz limit)")
+            detail = ("CH%d bandwidth: requested %s, wrote %r, "
+                      "BANdwidth? read back %r -- realized "
+                      "bandwidth does not match; not silently "
+                      "downgrading" % (ch, want, cmd, raw))
+            self.log.record(step, "failed", detail=detail)
+            raise FlowError("step %s: %s" % (step, detail))
+        return {"requested": self.channel_bandwidth,
+                "readback_raw": raw, "readback_hz": hz}
+
     def step3_channels(self):
         # Per-command checking (run-report §18): the v7 S1 failure
         # was "step 3-channels: EVMsg?=[] ESR=16" for a batch of 10
@@ -587,7 +765,7 @@ class Stage1Flow:
         # failure names the command (and, via the _check_errors
         # retry, its EVMsg? text).
         #
-        # Termination (run-report §20, probe-INDEPENDENT by the project owner
+        # Termination (run-report §20, probe-INDEPENDENT by Maintainer
         # 2026-12-11 11:48): the TERmination write is always tried;
         # only error 241 is tolerated (see _write_termination).
         # Rationale: (a) trying preserves the intended setup -- on
@@ -603,17 +781,19 @@ class Stage1Flow:
         # hardware. Never gate the skip on "readback == 1 MOhm":
         # the live readback with TPP1000 attached is 250 kOhm.
         term = {}
+        bw = {}
         notes = []
         for ch in (1, 2):
-            # the project owner's S1 sequence step 2: enable the channel display.
+            # Maintainer' S1 sequence step 2: enable the channel display.
             # *RST (step 0.5) leaves CH2 off; the fetch preflight
             # treats display-off as "no data" (warning-only) and
             # the user sees nothing on screen — so the flow turns
             # both channels on explicitly and reads the state back
             # (invariant a: every write with a query form is read
             # back and compared).
-            self.s.write(cmd_channel_enable(ch))
-            disp = self.s.query(cmd_channel_enable_query(ch))
+            self.s.write(cmd_channel_enable(ch, model=self.cap.model))
+            disp = self.s.query(cmd_channel_enable_query(
+                ch, model=self.cap.model))
             if disp.strip() not in ("1", "ON"):
                 self.log.record("3-channels", "failed",
                                 detail="CH%d display did not turn on "
@@ -622,7 +802,9 @@ class Stage1Flow:
                                 "not turn on (STATE?=%r)" % (ch, disp))
             for c in cmd_setup_channel(
                     ch, self.vdd, scale_v_per_div=1.0,
-                    offset_v=self.vdd / 2):
+                    offset_v=self.vdd / 2,
+                    bandwidth=self.channel_bandwidth,
+                    model=self.cap.model):
                 if ":TERmination " in c:
                     term["CH%d" % ch] = self._write_termination(ch, c)
                     rec = term["CH%d" % ch]
@@ -634,11 +816,22 @@ class Stage1Flow:
                             "CH%d termination write rejected with "
                             "241, readback %s"
                             % (ch, rec["readback"]))
+                elif ":BANdwidth " in c:
+                    bw["CH%d" % ch] = \
+                        self._write_channel_bandwidth(
+                            ch, "3-channels")
+                    notes.append(
+                        "CH%d bandwidth %s (readback %s Hz)"
+                        % (ch, self.channel_bandwidth,
+                           bw["CH%d" % ch]["readback_raw"]))
                 else:
                     self.s.write(c)
                     _check_errors(self.s, self.log, "3-channels",
                                   cmd=c)
         self.live_meta["termination"] = term
+        self.live_meta["channel_bandwidth"] = {
+            "requested": self.channel_bandwidth,
+            "ch1": bw.get("CH1"), "ch2": bw.get("CH2")}
         self.log.record("3-channels", "done",
                         detail="CH1=SCL CH2=SDA, DC, 1 V/div, "
                         "offset %.2f V; %s"
@@ -669,7 +862,7 @@ class Stage1Flow:
             short = (record_length is not None
                      and record_length < 0.9 * target_rl)
             coarse = (dt_s is not None
-                      and dt_s > 1.1 * CAPTURE_TARGET_DT_S)
+                      and dt_s > 1.1 * self.window_target_dt_s)
             degraded = bool(short or coarse)
             if degraded:
                 warning = (
@@ -683,7 +876,7 @@ class Stage1Flow:
             "requested_window_us": self.window_us,
             "target_timebase_s_per_div": self.timebase,
             "target_record_length": target_rl,
-            "target_dt_ns": CAPTURE_TARGET_DT_S * 1e9,
+            "target_dt_ns": self.window_target_dt_s * 1e9,
             "actual_record_length": record_length,
             "actual_samplerate_hz": samplerate_hz,
             "actual_dt_ns": dt_s * 1e9 if dt_s else None,
@@ -712,8 +905,9 @@ class Stage1Flow:
         retried = False
         if self.window_target_record_length is not None:
             short = rl_i < 0.9 * self.window_target_record_length
-            coarse = (1.0 / sr_f) > 1.1 * CAPTURE_TARGET_DT_S
-            if short or coarse:
+            over = rl_i > 1.25 * self.window_target_record_length
+            coarse = (1.0 / sr_f) > 1.1 * self.window_target_dt_s
+            if short or coarse or over:
                 retried = True
                 _write_all(self.s, cmd_setup_horizontal(
                     self.record_length, self.timebase,
@@ -746,7 +940,7 @@ class Stage1Flow:
         (0.3/0.7 x VDD). NOT called by the Stage 1 run(): the
         engine thresholds the fetched waveform in Python at
         0.3/0.7 x VDD and never reads the scope's ref levels, and
-        the project owner's recorded manual operation (scope_operation.txt
+        Maintainer' recorded manual operation (scope_operation.txt
         2026-12-11) leaves them at defaults (TYPE SAME, +/-1.0 V,
         PERCENT TENNINETY) — S1 follows the record. Kept for the
         Stage 2 run_full(): its step-11 built-in cross-check reads
@@ -759,15 +953,22 @@ class Stage1Flow:
         whether the scope's rise/fall measurements actually use the
         written absolute levels is unverified live (run-report
         §22)."""
-        for ch in (1, 2):
+        # MDO3 ref levels are one global pair (manual
+        # pp.434-437): write once, not per channel.
+        channels = (1,) if (self.cap.model or "").startswith(
+            "MDO3") else (1, 2)
+        for ch in channels:
             _write_all(self.s, cmd_setup_ref_levels(
-                ch, self.vdd, model=self.cap.model))
+                ch, self.vdd, model=self.cap.model,
+                levels_v=self.thresholds_v))
+        low_v, high_v = (self.thresholds_v
+                         if self.thresholds_v is not None
+                         else (0.3 * self.vdd, 0.7 * self.vdd))
         self.live_meta["ref_levels"] = {
-            "vdd": self.vdd,
-            "low_v": 0.3 * self.vdd, "high_v": 0.7 * self.vdd}
+            "vdd": self.vdd, "low_v": low_v, "high_v": high_v}
         self.log.record("5-ref-levels", "done",
-                        detail="0.3/0.7 x VDD = %.2f/%.2f V"
-                        % (0.3 * self.vdd, 0.7 * self.vdd))
+                        detail="measurement levels = %.2f/%.2f V"
+                        % (low_v, high_v))
         _check_errors(self.s, self.log, "5-ref-levels")
 
     # -- step 6: bus decode setup (Stage 1: set up, not yet read back) --
@@ -775,7 +976,8 @@ class Stage1Flow:
         thr = (self.decode_threshold_v if self.decode_threshold_v
                is not None else decode_threshold(self.vdd))
         _write_all(self.s, cmd_setup_i2c_decode(
-            vdd=self.vdd, threshold=thr, model=self.cap.model))
+            vdd=self.vdd, threshold=thr, model=self.cap.model,
+            include_rw=self.include_rw_bit))
         self.live_meta["decode_threshold_v"] = thr
         self.log.record("6-decode", "done",
                         detail="BUS B1 I2C, CH1=SCL CH2=SDA, threshold "
@@ -794,19 +996,25 @@ class Stage1Flow:
             return cmd_setup_i2c_trigger(
                 address7=self.bus_address7,
                 address10=self.bus_address10,
+                address_pattern=self.bus_address_pattern,
                 data=list(self.bus_data) if self.bus_data else None,
-                direction=self.bus_direction)
+                direction=self.bus_direction,
+                model=self.cap.model)
         if cond in ("ADDRess", "DATa", "ADDRANDDATA"):
             return cmd_setup_i2c_trigger(
                 address7=(self.bus_address7
                           if cond != "DATa" else None),
                 address10=(self.bus_address10
                            if cond != "DATa" else None),
+                address_pattern=(self.bus_address_pattern
+                                 if cond != "DATa" else None),
                 data=(list(self.bus_data)
                       if cond != "ADDRess" and self.bus_data
                       else None),
-                direction=self.bus_direction)
-        return cmd_setup_i2c_condition_trigger(cond)
+                direction=self.bus_direction,
+                model=self.cap.model)
+        return cmd_setup_i2c_condition_trigger(
+            cond, model=self.cap.model)
 
     def _bus_trigger_detail(self):
         cond = self.trigger_condition
@@ -821,6 +1029,9 @@ class Stage1Flow:
         if cond != "DATa" and self.bus_address10 is not None:
             parts.append("address 0x%03X (10-bit)"
                          % self.bus_address10)
+        if cond != "DATa" and self.bus_address_pattern:
+            parts.append("address pattern %s"
+                         % self.bus_address_pattern)
         if cond != "ADDRess" and self.bus_data:
             parts.append("data %s" % " ".join(
                 "%02X" % b for b in self.bus_data))
@@ -855,7 +1066,7 @@ class Stage1Flow:
     # -- step 7: trigger (EDGE / START / BUS) --------------------------
     def step7_trigger(self):
         if self.trigger == "bus":
-            # the project owner 2026-12-11 (run-report §21): S1 triggers on
+            # Maintainer 2026-12-11 (run-report §21): S1 triggers on
             # the Bus Address/Data condition (0x50 + 0x17). W0'
             # has already run in run(); step7_trigger_bus enforces
             # the gate again (unknown or False -> FlowError, never
@@ -885,7 +1096,7 @@ class Stage1Flow:
             return
         # Trigger level (run-report §21): S1 v9 set up EDGE/START
         # but never wrote TRIGger:A:LEVel, so the level was the
-        # instrument's residual value (2.32 V on the project owner's scope) and
+        # instrument's residual value (2.32 V on Maintainer' scope) and
         # step 8 then timed out with no record of what the level
         # was. Read it back here and keep it in live_meta — the
         # level is part of the trigger condition, not an assumption.
@@ -893,7 +1104,8 @@ class Stage1Flow:
         # §trigger note), so the level is None on that path.
         level_v = None
         if self.trigger == "start":
-            _write_all(self.s, cmd_setup_start_trigger())
+            _write_all(self.s, cmd_setup_start_trigger(
+                model=self.cap.model))
             how = "BUS START condition"
         else:
             _write_all(self.s, cmd_setup_edge_trigger(ch=1, slope="RISe"))
@@ -913,7 +1125,7 @@ class Stage1Flow:
                         % (how, level_v))
         _check_errors(self.s, self.log, "7-trigger")
 
-    # -- step 7b: Autoset + verify (the project owner 2026-12-11, §21) -------------
+    # -- step 7b: Autoset + verify (Maintainer 2026-12-11, §21) -------------
     def step_autoset(self):
         """Run AUTOSet EXECute, then VERIFY what it left behind and
         correct what it broke. Autoset adjusts vertical scale,
@@ -952,7 +1164,8 @@ class Stage1Flow:
                      .strip().upper().split()[-1])
         level_v = _f(self.s.query(cmd_trigger_level_query(1)))
         thr = {line: _f(self.s.query(
-            cmd_bus_threshold_query("B1", line)))
+            cmd_bus_threshold_query("B1", line,
+                                    model=self.cap.model)))
             for line in ("CLOCk", "DATa")}
         scale = {ch: _f(self.s.query(cmd_channel_scale_query(ch)))
                  for ch in (1, 2)}
@@ -972,7 +1185,7 @@ class Stage1Flow:
                "thresholds_reapplied": False}
         self.live_meta["autoset"] = rec
         # Trigger-type guard (bus path only): Autoset must not
-        # silently replace the Bus trigger the project owner asked for.
+        # silently replace the Bus trigger Maintainer asked for.
         if self.trigger == "bus" and trig_type != "BUS":
             _write_all(self.s, self._bus_trigger_cmds())
             trig_type = (self.s.query(cmd_trigger_type_query())
@@ -998,7 +1211,9 @@ class Stage1Flow:
         # Bus-threshold guard: the Bus trigger uses the decode
         # thresholds; if Autoset moved them, the trigger condition
         # moved with them — re-apply the decode setup.
-        expected_thr = decode_threshold(self.vdd)
+        expected_thr = (self.decode_threshold_v
+                        if self.decode_threshold_v is not None
+                        else decode_threshold(self.vdd))
         if any(t is None or abs(t - expected_thr) / expected_thr > 0.01
                for t in thr.values()):
             _write_all(self.s, cmd_setup_i2c_decode(
@@ -1006,9 +1221,31 @@ class Stage1Flow:
                 threshold=self.decode_threshold_v, model=self.cap.model))
             rec["thresholds_v"] = {
                 line: _f(self.s.query(
-                    cmd_bus_threshold_query("B1", line)))
+                    cmd_bus_threshold_query("B1", line,
+                                    model=self.cap.model)))
                 for line in ("CLOCk", "DATa")}
             rec["thresholds_reapplied"] = True
+        # Bandwidth guard: the selected limit is a measurement
+        # condition, so verify Autoset left it as requested and
+        # re-apply (with readback verification) if it moved.
+        bw_now = {}
+        for ch in (1, 2):
+            raw = self.s.query(cmd_channel_bandwidth_query(ch))
+            try:
+                bw_now[ch] = float(str(raw).strip().split()[-1])
+            except (TypeError, ValueError, IndexError):
+                bw_now[ch] = None
+        rec["bandwidth_hz"] = bw_now
+        rec["bandwidth_reapplied"] = False
+        if any(not self._bandwidth_matches(bw_now[ch])
+               for ch in (1, 2)):
+            for ch in (1, 2):
+                rec_bw = self._write_channel_bandwidth(
+                    ch, "7b-autoset")
+                bw_now[ch] = rec_bw["readback_hz"]
+                self.live_meta["channel_bandwidth"][
+                    "ch%d" % ch] = rec_bw
+            rec["bandwidth_reapplied"] = True
         self.log.record("7b-autoset", "done",
                         detail="AUTOSet EXECute done (*OPC? returned); "
                         "trigger type=%s, level CH1=%s V, bus "
@@ -1025,7 +1262,7 @@ class Stage1Flow:
         """Re-apply the explicit HORIZONTAL setup after Autoset
         (run-report §22). Called only when step_autoset's readbacks
         fail _autoset_needs_reapply (window too short or dt too
-        coarse). Only step4_horizontal is re-run: the project owner's recorded
+        coarse). Only step4_horizontal is re-run: Maintainer' recorded
         manual operation keeps Autoset's channel scale/offset
         (640/680 mV/div, 2.32/2.17 V) and restores only the
         timebase/record length by hand — channels are never
@@ -1056,11 +1293,13 @@ class Stage1Flow:
             _write_all(self.s, self._bus_trigger_cmds())
         else:
             _write_all(self.s, cmd_setup_i2c_trigger(
-                address7=address7, data=data, direction=direction))
-        self.live_meta["trigger"] = {"type": "bus",
-                                     "condition": condition,
-                                     "address7": address7, "data": data,
-                                     "direction": direction}
+                address7=address7, data=data, direction=direction,
+                model=self.cap.model))
+        self.live_meta["trigger"] = {
+            "type": "bus", "condition": condition,
+            "address7": address7, "data": data,
+            "address_pattern": self.bus_address_pattern,
+            "direction": direction}
         self.log.record("7-trigger-bus", "done",
                         detail="%s (address=%s data=%s)"
                         % (self._bus_trigger_detail(), address7, data))
@@ -1114,7 +1353,7 @@ class Stage1Flow:
                             "the DUT is transmitting"
                             % (self.timeout_s, state, parsed))
         self.s.query("*OPC?")
-        # Capture completion time (the project owner 2026-12-14 HTML point 3):
+        # Capture completion time (Maintainer 2026-12-14 HTML point 3):
         # local time with UTC offset, recorded the moment the single
         # acquisition is known complete — the HTML header shows it
         # as 擷取時間. Offline run_full strips it (a test-double run
@@ -1162,53 +1401,34 @@ class Stage1Flow:
         if rl_actual is not None and sr_actual:
             self._record_capture_window(
                 rl_actual, sr_actual, "step10-fetch")
+            # Top-level readbacks follow the fetch-time actuals
+            # too (v30): HTML/GUI capture text reads
+            # record_length / samplerate_hz / dt_ns, and a capped
+            # record (MSO24: 500000 pts, dt 0.8 ns at 400 us)
+            # must not be presented with step 4's earlier values
+            # if Autoset changed them after step 4.
+            self.live_meta.update({
+                "record_length": rl_actual,
+                "samplerate_hz": sr_actual,
+                "dt_ns": 1e9 / sr_actual})
         if self.fetch_mode == "wfm":
+            if (self.cap.model or "").startswith("MDO3"):
+                # MDO3 SAVe:WAVEform ALL writes ISF files
+                # (FILEFormat INTERNal, manual pp.578-584),
+                # not the .WFM pair this route parses.
+                # Refuse explicitly; CURVe? is the MDO path.
+                raise FlowError(
+                    "step 10: WFM fetch route is not available "
+                    "on %s (MDO3 saves ISF, not WFM); use the "
+                    "default CURVe? fetch" % self.cap.model)
             return self._step10_fetch_wfm(
                 rl_actual, sr_actual, step_t0, timing)
         rl = self.live_meta.get("record_length", self.record_length)
         sr = sr_actual or self.live_meta.get("samplerate_hz")
         fetch_path = "curve"
-        if self.fetch_mode == "hsi":
-            # Opt-in high-speed path. Capability gate first: an
-            # unsupported model is a hard error here (the caller
-            # asked for HSI explicitly), never a silent downgrade.
-            if not self.cap.hsi_supported():
-                raise FlowError(
-                    "step 10: TekHSI fetch requested but model %s "
-                    "does not support the High Speed Interface "
-                    "(DPO1/MSO2/MDO3 are not supported); use VISA "
-                    "CURVe? instead" % self.cap.model)
-            if self.hsi is None:
-                raise FlowError(
-                    "step 10: fetch_mode='hsi' but no HSI connection "
-                    "was supplied (open TekHSIConnect first)")
-            hsi_t0 = time.perf_counter()
-            try:
-                from hsi_fetch import fetch_both_channels_hsi
-                t, ch, pre, warnings = fetch_both_channels_hsi(
-                    self.hsi, sr)
-                timing["transfer_convert_s"] = (
-                    time.perf_counter() - hsi_t0)
-                fetch_path = "tekhsi"
-            except Exception as e:
-                timing["hsi_failed_s"] = (
-                    time.perf_counter() - hsi_t0)
-                # Runtime HSI failure degrades to CURVe? (design
-                # §1.4) — the run continues on the verified path and
-                # the log says so; it never silently pretends HSI
-                # was used.
-                self.log.record(
-                    "10-fetch", "degraded",
-                    detail="TekHSI fetch failed (%s); falling back "
-                    "to VISA CURVe? (chunked=%s)" % (
-                        e, self.chunk_points))
-                t, ch, pre, warnings = fetch_both_channels(
-                    self.s, rl, sr, self.chunk_points,
-                    self.on_progress, timing=timing)
-        else:
-            t, ch, pre, warnings = fetch_both_channels(
-                self.s, rl, sr, self.chunk_points, self.on_progress,
-                timing=timing)
+        t, ch, pre, warnings = fetch_both_channels(
+            self.s, rl, sr, self.chunk_points, self.on_progress,
+            timing=timing, model=self.cap.model)
         self.live_meta["fetch_path"] = fetch_path
         self.live_meta["fetch"]["preamble_nr_pt"] = {
             ch: pre[ch]["NR_PT"] for ch in pre}
@@ -1229,7 +1449,7 @@ class Stage1Flow:
     # -- step 10 (WFM route): save on scope, read files back ----------
     def _step10_fetch_wfm(self, rl_actual, sr_actual, step_t0,
                           timing):
-        """WFM file route (the project owner 2026-12-11 16:27, run-report §26).
+        """WFM file route (Maintainer 2026-12-11 16:27, run-report §26).
 
         SAVe:WAVEform:GATing NONe (full record, manual p.1186) ->
         SAVe:WAVEform ALL,"C:/Temp/Temp.WFM" (pp.1184-1185; ALL
@@ -1274,7 +1494,8 @@ class Stage1Flow:
             # MKDir failure (no such drive, permission) surfaces
             # there as a fatal CWD/DIR error.
             self.s.write(cmd_filesystem_mkdir(SCOPE_WFM_DIR))
-            errs = self.s.drain_errors()
+            _info, errs = split_event_messages(
+                self.s.drain_errors())
             esr = self.s.check_esr()
             if errs or esr:
                 self.log.record(
@@ -1366,7 +1587,8 @@ class Stage1Flow:
             for ch in (1, 2):
                 scope_path = SCOPE_WFM_DIR + "/" + scope_actual[ch]
                 self.s.write(cmd_delete_file(scope_path))
-                errs = self.s.drain_errors()
+                _info, errs = split_event_messages(
+                    self.s.drain_errors())
                 esr = self.s.check_esr()
                 if errs or esr:
                     self.log.record(
@@ -1386,7 +1608,8 @@ class Stage1Flow:
             if original_cwd:
                 try:
                     self.s.write(cmd_filesystem_cwd(original_cwd))
-                    errs = self.s.drain_errors()
+                    _info, errs = split_event_messages(
+                        self.s.drain_errors())
                     esr = self.s.check_esr()
                     if errs or esr:
                         self.log.record(
@@ -1476,24 +1699,6 @@ class Stage1Flow:
         timing["total_s"] = time.perf_counter() - step_t0
         return t1, {1: v1, 2: v2}
 
-    # -- step 12 (pending in Stage 1): cursors + screenshot ------------
-    def step12_pending(self, worst_instances):
-        """Records the cursor/screenshot commands Stage 1 WOULD send
-        after measure() — they depend on worst-case instances, so they
-        cannot run before measurement. Execution is Stage 3 work."""
-        cmds = []
-        for item, wc in worst_instances.items():
-            if wc is None:
-                continue
-            cmds.append("# %s worst @ %.3f us -> cursor + SAVe:IMAGe"
-                        % (item, wc.get("instance_time_us", float("nan"))))
-        cmds.append(cmd_save_image(SCOPE_SCREENSHOT_FILE))
-        cmds.append(cmd_save_setup("LIVE_SETUP.set"))
-        self.log.record("12-cursors-screenshot", "pending",
-                        detail="commands recorded, not sent in Stage 1; "
-                        "see run-report §Stage 1 for the G5 caveat "
-                        "(VBArs:APOSition needs live verification)")
-        return cmds
 
     # -- step 13: disconnect --------------------------------------------
     def step13_disconnect(self):
@@ -1508,41 +1713,51 @@ class Stage1Flow:
         """Run steps 0-8 + 10, then return (t, {1,2}) for measure().
         Step 13 is the caller's responsibility (finally block).
 
-        Order (the project owner 2026-12-11, run-report §21/§22): default setup
-        -> identify -> cleanup -> channels (+enable) -> horizontal
-        -> decode -> [W0' if bus] -> trigger -> Autoset
-        -> conditional horizontal re-apply -> acquire -> fetch.
+        Order (Maintainer 2026-12-11, run-report §21/§22; identify
+        moved before default setup, Verifier F1-UX 2026-12-23, so an
+        unsupported model is refused BEFORE *RST can reset it):
+        identify -> default setup -> cleanup -> channels
+        (+enable) -> horizontal -> decode -> [W0' if bus]
+        -> trigger -> Autoset -> conditional horizontal
+        re-apply -> acquire -> fetch.
         Step 5 (scope measurement reference levels) is NOT run
         here: the engine thresholds the fetched waveform in Python
         at 0.3/0.7 x VDD and never reads the scope's ref levels,
-        and the project owner's recorded manual operation leaves them at
+        and Maintainer' recorded manual operation leaves them at
         defaults (TYPE SAME, +/-1.0 V, TENNINETY) — see
         step5_ref_levels. Horizontal targets come from the
         selected capture window (run-report §29; CLI default
         400 us = 40 us/div + 625000 pts, dt 0.64 ns).
         """
-        self.step0_connect()
-        self.step_default_setup()
-        self.step1_identify()
-        self.step2_cleanup()
-        self.step3_channels()
-        self.step4_horizontal()
-        self.step6_decode()
-        if self.trigger == "bus":
-            self.step_w0prime()
-        self.step7_trigger()
-        rec = self.step_autoset()
+        with self.timing.segment("scope_setup"):
+            self.step0_connect()
+            # Identify/model check BEFORE *RST (Verifier F1-UX): an
+            # unsupported model must not be reset first.
+            self.step1_identify()
+            self.step_default_setup()
+            self.step2_cleanup()
+            self.step3_channels()
+            self.step4_horizontal()
+            self.step6_decode()
+            if self.trigger == "bus":
+                self.step_w0prime()
+            self.step7_trigger()
+        with self.timing.segment("auto_set"):
+            rec = self.step_autoset()
         reasons = _autoset_needs_reapply(
             rec, self.cap, min_window_s=self.window_us * 1e-6,
-            target_dt_s=(CAPTURE_TARGET_DT_S
+            target_dt_s=(self.window_target_dt_s
                          if self.window_target_record_length
                          is not None else None),
             target_record_length=self.window_target_record_length)
         if reasons:
             self.live_meta["autoset"]["reapply_reasons"] = reasons
-            self.step_reapply_setup(reasons)
-        self.step8_acquire()
-        return self.step10_fetch()
+            with self.timing.segment("reapply_setup"):
+                self.step_reapply_setup(reasons)
+        with self.timing.segment("trigger_wait"):
+            self.step8_acquire()
+        with self.timing.segment("fetch"):
+            return self.step10_fetch()
 
 
 def np_median_dt(t):
@@ -1583,9 +1798,11 @@ class Stage2Flow(Stage1Flow):
                  trigger="bus", timeout_s=60.0,
                  decode_threshold_v=None, bus_address7=0x50,
                  bus_data=(0x17,), bus_direction="NOCARE",
-                 fetch_mode="curve", hsi=None, chunk_points=None,
+                 fetch_mode="curve", chunk_points=None,
                  on_progress=None, wfm_outdir=None, wfm_stem=None,
-                 window_us=None, bus_address10=None):
+                 window_us=None, bus_address10=None,
+                 channel_bandwidth="full",
+                 bus_address_pattern=None, include_rw_bit=False):
         super().__init__(session, capability, vdd=vdd, mode=mode,
                          record_length=record_length,
                          timebase_s_per_div=timebase_s_per_div,
@@ -1594,11 +1811,14 @@ class Stage2Flow(Stage1Flow):
                          bus_address7=bus_address7, bus_data=bus_data,
                          bus_address10=bus_address10,
                          bus_direction=bus_direction,
-                         fetch_mode=fetch_mode, hsi=hsi,
+                         fetch_mode=fetch_mode,
                          chunk_points=chunk_points,
                          on_progress=on_progress,
                          wfm_outdir=wfm_outdir, wfm_stem=wfm_stem,
-                         window_us=window_us)
+                         window_us=window_us,
+                         channel_bandwidth=channel_bandwidth,
+                         bus_address_pattern=bus_address_pattern,
+                         include_rw_bit=include_rw_bit)
         self.stage2 = {"w0prime": None, "event_table": None,
                        "builtin": None, "cursors": None}
         self.outdir = None
@@ -1654,7 +1874,8 @@ class Stage2Flow(Stage1Flow):
     # -- step 9a: event-table fetch + parse -----------------------------
     def step9_event_table(self):
         try:
-            text = event_table.fetch_event_table(self.s)
+            text = event_table.fetch_event_table(
+                self.s, model=self.cap.model)
         except Exception as e:
             self.stage2["event_table"] = {
                 "status": "unavailable",
@@ -1715,7 +1936,8 @@ class Stage2Flow(Stage1Flow):
 
     # -- step 11: built-in measurement cross-check ---------------------
     def step11_builtin(self, results):
-        cmds, slot_map = builtin_check.setup_commands()
+        cmds, slot_map = builtin_check.setup_commands(
+            model=self.cap.model)
         try:
             _write_all(self.s, cmds)
             _check_errors(self.s, self.log, "11-builtin-setup")
@@ -1734,7 +1956,8 @@ class Stage2Flow(Stage1Flow):
             key = builtin_check.TYPE_TO_PYTHON[mtype]
             try:
                 raw = self.s.query(
-                    "MEASUrement:MEAS%d:RESUlts:CURRentacq:MEAN?" % slot)
+                    builtin_check.read_query(
+                        slot, model=self.cap.model))
                 scope_values[key] = float(raw)
             except Exception as e:
                 # A rejected measurement type is recorded and skipped,
@@ -1744,8 +1967,11 @@ class Stage2Flow(Stage1Flow):
                                 detail="%s (slot %d) rejected by the "
                                 "instrument (%s); skipped" % (mtype, slot, e))
         dt_ns = self.live_meta.get("dt_ns")
-        report = builtin_check.compare(scope_values, py_values,
-                                       dt_ns or 0.0)
+        report = builtin_check.compare(
+            scope_values, py_values, dt_ns or 0.0,
+            slots=[(slot, slot_map[slot],
+                    builtin_check.TYPE_TO_PYTHON[slot_map[slot]])
+                   for slot in sorted(slot_map)])
         report["status"] = ("match" if report["n_flagged"] == 0
                             and report["n_error"] == 0 else "flagged")
         self.stage2["builtin"] = report
@@ -1798,6 +2024,8 @@ class Stage2Flow(Stage1Flow):
         shot = {"status": "skipped", "scope_file": SCOPE_SCREENSHOT_FILE,
                 "local_path": None, "bytes": 0, "note": ""}
         try:
+            _write_all(self.s, cmd_save_image_setup(
+                model=self.cap.model))
             self.s.write(cmd_save_image(SCOPE_SCREENSHOT_FILE))
             self.s.write(cmd_save_setup("LIVE_SETUP.set"))
             self.s.query("*OPC?")
@@ -1836,28 +2064,32 @@ class Stage2Flow(Stage1Flow):
             self.wfm_outdir = self.wfm_outdir or outdir
             self.wfm_stem = self.wfm_stem or ("live_" + name)
         if items is None:
-            items = p1.load_profile(p1.PROFILE_PATH, self.vdd, self.mode)
+            items = p1.load_profile(p1.REGISTRY_PATH, self.vdd, self.mode)
         try:
-            self.step0_connect()
-            self.step1_identify()
-            self.step2_cleanup()
-            self.step3_channels()
-            self.step4_horizontal()
-            self.step5_ref_levels()
-            self.step6_decode()
-            self.step_w0prime()
-            self.step7_trigger()
-            self.step8_acquire()
+            with self.timing.segment("scope_setup"):
+                self.step0_connect()
+                self.step1_identify()
+                self.step2_cleanup()
+                self.step3_channels()
+                self.step4_horizontal()
+                self.step5_ref_levels()
+                self.step6_decode()
+                self.step_w0prime()
+                self.step7_trigger()
+            with self.timing.segment("trigger_wait"):
+                self.step8_acquire()
             self.step9_event_table()
-            t, ch = self.step10_fetch()
-            results, detail = measure_live(t, ch[1], ch[2], self.vdd,
-                                           self.mode, items)
+            with self.timing.segment("fetch"):
+                t, ch = self.step10_fetch()
+            with self.timing.segment("measure_core"):
+                results, detail = measure_live(
+                    t, ch[1], ch[2], self.vdd, self.mode, items)
             cross_check = self.step9_cross_check(detail)
             builtin = self.step11_builtin(results)
             # Stage 3: packetize, traceability, decode table.
             pkt_summary = build_packets(detail)
             packets = pkt_summary["packets"]
-            # scope_cross_check per packet (the PM §2.2): offline mode
+            # scope_cross_check per packet (PM §2.2): offline mode
             # has no scope event table, so it is ALWAYS
             # "no_scope_decode" — even though the offline harness
             # cross-checks the fake event-table text (that only
@@ -1876,7 +2108,8 @@ class Stage2Flow(Stage1Flow):
                 p["scope_cross_check"] = cc_value
             traceability = build_traceability(results, detail, packets)
             decode_rows = decode_table.build_decode_table(
-                packets, traceability, results)
+                packets, traceability, results,
+                p1.decode_declaration())
             # Zoom PNGs (offline equivalent of the scope screenshot).
             zoom_pngs = cursors.worst_zoom_pngs(
                 t, ch[1], ch[2], self.vdd, results, detail,
@@ -1888,7 +2121,7 @@ class Stage2Flow(Stage1Flow):
                 # step 8 stamps capture_time on every acquire; an
                 # offline test-double run time is not a capture
                 # time, so the field is omitted (HTML header then
-                # omits the row — the project owner 2026-12-14 HTML point 3).
+                # omits the row — Maintainer 2026-12-14 HTML point 3).
                 live_meta.pop("capture_time", None)
             live_meta["source"] = source_label
             live_meta["offline_csv"] = name
@@ -1907,7 +2140,7 @@ class Stage2Flow(Stage1Flow):
                 builtin_comparison=builtin)
             decode_csv = decode_table.write_decode_table_csv(
                 os.path.join(outdir, "live_%s_decode_table.csv" % name),
-                decode_rows)
+                decode_rows, p1.decode_declaration())
             unc = sampling_uncertainty(live_meta.get("dt_ns"), results)
             html_out = html_report.generate_html_report(
                 os.path.join(outdir, "live_%s_report.html" % name),

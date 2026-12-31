@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-Phase 2 cross-capture statistics (D-1, the project owner 2026-12-10 16:39).
+Phase 2 cross-capture statistics (D-1, Maintainer 2026-12-10 16:39).
 
 D-1 decision: statistics ARE included in Phase 2. Scope, exactly as
 decided: aggregate the SAME item across MULTIPLE captures — mean,
 standard deviation, min, max, and the count of Pass/Fail/n/a per
-item. The per-capture worst-case judgment is UNCHANGED (the project owner
+item. The per-capture worst-case judgment is UNCHANGED (Maintainer
 2026-12-10 10:50): each capture's Measurement Value is still its own
 worst single instance; statistics never replace, re-judge, or
 override a capture's value, margin, or Pass/Fail. Statistics are a
@@ -21,7 +21,7 @@ Aggregation rules (written here, not improvised later):
     i.e. the best and worst captures — not spec limits.
   * std is the SAMPLE standard deviation (ddof=1, divisor n-1), as
     fixed by the verification plan (update §3.1) and confirmed by
-    the reviewer 2026-12-10 (F1): the population standard deviation (ddof=0)
+    Verifier 2026-12-10 (F1): the population standard deviation (ddof=0)
     used in Stage 1 was wrong (systematic -18.4% at n=3). With a
     single capture (n=1) std is None — it must NOT be displayed as
     0.0, which would be misread as "perfectly stable" (TC-STA-04).

@@ -12,7 +12,7 @@ RISETIME / FALLTIME on CH1 (SCL) are compared, against the
 like-for-like Python quantity:
 
   FREQUENCY (scope MEAN)  <-> Python fSCL report-pool MEDIAN
-      (NOT the worst/fastest value — the reviewer: a MEAN must not be
+      (NOT the worst/fastest value — Verifier: a MEAN must not be
       compared directly with a worst value)
   PERIOD                  <-> 1 / fSCL median
   HIGHTIME                <-> tHIGH median
@@ -33,7 +33,6 @@ RESUlts:CURRentacq:MEAN? p.882; MEASUrement:DELETEALL p.745
 cmd_clear_state — DELete requires <QString>, manual p.744;
 fixed 2026-12-11, run-report §17).
 """
-import math
 
 # (slot, scope type, python key) — slot order is fixed so the fake
 # session and the real instrument use the same mapping.
@@ -56,9 +55,38 @@ TYPE_TO_PYTHON = {
 }
 
 
+# MDO3 fixed slots (manual pp.426-433): TYPe slots 1-4 only,
+# types FREQuency/PERIod/RISe/FALL; no HIGHTIME/LOWTIME, no
+# ADDNew/DELETEALL. Those two cross-checks are unavailable on
+# MDO3 and are omitted explicitly, never sent MSO strings.
+MDO_SLOTS = [
+    (1, "FREQUENCY", "frequency_hz"),
+    (2, "PERIOD", "period_s"),
+    (3, "RISETIME", "risetime_s"),
+    (4, "FALLTIME", "falltime_s"),
+]
+_MDO_TYPE = {"FREQUENCY": "FREQuency", "PERIOD": "PERIod",
+             "RISETIME": "RISe", "FALLTIME": "FALL"}
+
+
+def _is_mdo3(model):
+    return model in ("MDO32", "MDO34", "MDO3")
+
+
 def setup_commands(model="MSO46B"):
-    """Commands creating the six built-in measurements on CH1 (SCL).
-    Returns (commands, slot_map {slot: type})."""
+    """Commands creating the built-in measurements on CH1 (SCL).
+    Returns (commands, slot_map {slot: type}). MDO3: four
+    fixed slots (see MDO_SLOTS)."""
+    if _is_mdo3(model):
+        cmds = []
+        slot_map = {}
+        for slot, mtype, _key in MDO_SLOTS:
+            cmds.append("MEASUrement:MEAS%d:SOUrce1 CH1" % slot)
+            cmds.append("MEASUrement:MEAS%d:TYPe %s"
+                        % (slot, _MDO_TYPE[mtype]))
+            cmds.append("MEASUrement:MEAS%d:STATE ON" % slot)
+            slot_map[slot] = mtype
+        return cmds, slot_map
     cmds = ['MEASUrement:DELETEALL']
     slot_map = {}
     for slot, mtype, _key in SLOTS:
@@ -69,10 +97,13 @@ def setup_commands(model="MSO46B"):
     return cmds, slot_map
 
 
-def read_commands(slot_map):
-    """Readback queries, one per slot."""
-    return [("MEASUrement:MEAS%d:RESUlts:CURRentacq:MEAN?" % slot)
-            for slot in sorted(slot_map)]
+def read_query(slot, model="MSO46B"):
+    """One slot's value query. MDO3: MEAS<x>:VALue? (manual
+    p.433); MSO: RESUlts:CURRentacq:MEAN?."""
+    if _is_mdo3(model):
+        return "MEASUrement:MEAS%d:VALue?" % slot
+    return ("MEASUrement:MEAS%d:RESUlts:CURRentacq:MEAN?"
+            % slot)
 
 
 def python_values(results):
@@ -108,7 +139,7 @@ def python_values(results):
     }
 
 
-def compare(scope_values, py_values, dt_ns):
+def compare(scope_values, py_values, dt_ns, slots=None):
     """Compare scope built-in values with Python medians.
 
     scope_values: {key: float|None} in scope units (Hz / s).
@@ -120,7 +151,8 @@ def compare(scope_values, py_values, dt_ns):
     """
     tol_s = 2.0 * dt_ns * 1e-9
     out = {"comparisons": [], "n_match": 0, "n_flagged": 0, "n_error": 0}
-    for _slot, mtype, key in SLOTS:
+    for _slot, mtype, key in (slots if slots is not None
+                              else SLOTS):
         scope_v = scope_values.get(key)
         py_v = py_values.get(key)
         rec = {"type": mtype, "scope": scope_v, "python": py_v,

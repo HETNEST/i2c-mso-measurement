@@ -388,18 +388,23 @@ def decode_text(raw):
         return raw.decode("latin-1")
 
 
-def fetch_event_table(session, filename="TEK000.CSV"):
+def fetch_event_table(session, filename="TEK000.CSV",
+                      model="MSO46B"):
     """Live fetch (Stage 2): ask the scope to save the bus event
     table, then read it back. Returns the raw CSV text (str).
 
-    Command: SAVe:EVENTtable:BUS "<filename>" (manual p.1167),
+    Command: SAVe:EVENTtable:BUS "<filename>" (4-5-6 manual
+    p.1167; MDO3 SAVe:EVENTtable:BUS1, manual p.574),
     then FILESystem:READFile "<filename>" (binary). The caller parses
     with parse_event_table() using the capability mapping — never
     guesses columns. Any failure is raised to the caller, which
     records "event table unavailable" and continues without the
     scope-decode cross-check (design §3.5, degraded path).
     """
-    session.write('SAVe:EVENTtable:BUS "%s"' % filename)
+    from instrument import cmd_save_event_table
+    for cmd in cmd_save_event_table(filename=filename,
+                                    model=model):
+        session.write(cmd)
     raw = session.query_binary('FILESystem:READFile "%s"' % filename)
     if isinstance(raw, bytes):
         # FILESystem:READFile may return the file as an IEEE 488.2
@@ -436,7 +441,7 @@ def cross_check(events, detail):
       ('sr_unknown': True, excluded from boundaries_match). The
       wire address byte ((addr << 1) | R/W) is reconstructed for
       7-bit addresses only — Data(h) does not contain it; above
-      0x7F the row is a 10-bit address (the project owner 2026-12-14) and
+      0x7F the row is a 10-bit address (Maintainer 2026-12-14) and
       the wire header + low byte are reconstructed — UNLESS the
       header was NACKed, in which case it is a 7-bit reserved-
       range frame the scope rendered as a 10-bit header (G6-2:

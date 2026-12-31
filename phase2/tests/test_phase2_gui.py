@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GUI wiring tests (the developer, 2026-12-14): gui_model logic, trigger
+"""GUI wiring tests (Developer, 2026-12-14): gui_model logic, trigger
 conditions STOP/REPEATstart/ACKMISS through the fake flow, result
 rows, offline runner. Headless — no tkinter, no instrument."""
 import os
@@ -23,16 +23,8 @@ from instrument import (cmd_setup_i2c_condition_trigger,
                         I2C_TRIGGER_CONDITIONS)
 from live_measure import measure_live
 
-# The public repo ships no real example captures: generic
-# offline/FakeSession tests fall back to the synthetic fixture
-# (fixtures/synth_i2c.csv, see fixtures/make_synth_i2c.py) when the
-# real capture is absent.  Tests asserting exact real-capture
-# (golden) values gate on HAS_REAL_* and skip instead.
-FIXTURE = os.path.join(_HERE, "fixtures", "synth_i2c.csv")
-REAL_I2C_ALL = os.path.join(_GOAL, "files", "example_waveforms",
-                            "i2c_ALL.csv")
-HAS_REAL_I2C_ALL = os.path.isfile(REAL_I2C_ALL)
-I2C_ALL = REAL_I2C_ALL if HAS_REAL_I2C_ALL else FIXTURE
+I2C_ALL = os.path.join(_GOAL, "files", "example_waveforms",
+                       "i2c_ALL.csv")
 
 
 class TestTriggerResolve(unittest.TestCase):
@@ -54,7 +46,7 @@ class TestTriggerResolve(unittest.TestCase):
     def test_hex_validation(self):
         with self.assertRaises(ValueError):
             resolve_trigger("位址 Address", "ZZ", "")
-        # >0x7F is a 10-bit address now (the project owner 2026-12-14).
+        # >0x7F is a 10-bit address now (Maintainer 2026-12-14).
         r = resolve_trigger("位址 Address", "80", "")
         self.assertEqual((r["address7"], r["address10"]),
                          (None, 0x80))
@@ -76,7 +68,7 @@ class TestSettingsModel(unittest.TestCase):
         self.assertTrue(s.validate())  # no instrument yet
         s.resource = "USB0::x::INSTR"
         # Selected but 連線 not pressed: live capture blocked
-        # (the project owner ruling 2026-12-14 16:10).
+        # (Maintainer ruling 2026-12-14 16:10).
         self.assertTrue(any("連線" in e for e in s.validate()))
         s.connected = True
         self.assertEqual(s.validate(), [])
@@ -91,7 +83,7 @@ class TestSettingsModel(unittest.TestCase):
 
 
 class TestConnectionMachine(unittest.TestCase):
-    """the project owner ruling 2026-12-14 16:10: dropdown selects only;
+    """Maintainer ruling 2026-12-14 16:10: dropdown selects only;
     連線 connects; 中斷 forces disconnect (even mid-measure);
     offline unaffected."""
 
@@ -169,7 +161,7 @@ class TestResultRows(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         t, ch = p1.load_tek_merged(I2C_ALL)
-        cls.items = p1.load_profile(p1.PROFILE_PATH, 5.0, "Fm")
+        cls.items = p1.load_profile(p1.REGISTRY_PATH, 5.0, "Fm")
         results, _detail = measure_live(t, ch[1], ch[2], 5.0, "Fm",
                                         cls.items)
         cls.rows = gui_model.result_rows(results, cls.items, "Fm")
@@ -205,7 +197,7 @@ class TestResultRows(unittest.TestCase):
         self.assertTrue(any(i.get("worst") for i in inst))
 
     def test_instances_carry_anchors_and_zoom_window(self):
-        """the project owner GUI feedback 2026-12-14: anchors missing, zoom
+        """Maintainer GUI feedback 2026-12-14: anchors missing, zoom
         missing. Instances carry Figure 38 anchor times; the
         zoom window centres on the instance (tr/tf +-0.6 us,
         others interval + padding, clamped to the capture)."""
@@ -250,7 +242,7 @@ class TestOfflineRunner(unittest.TestCase):
 
 
 class TestAnchorsScaleDecode(unittest.TestCase):
-    """the project owner 2026-12-14 16:41 vs web GUI: anchors ON VIH/VIL,
+    """Maintainer 2026-12-14 16:41 vs web GUI: anchors ON VIH/VIL,
     horizontal-scale control, protocol decode overlay."""
 
     def test_anchor_points_on_thresholds(self):
@@ -314,20 +306,17 @@ class TestAnchorsScaleDecode(unittest.TestCase):
         self.assertIn("sr", kinds)
         self.assertIn("stop", kinds)
         labels = [m["label"] for m in marks]
-        self.assertIn("0x50 W", labels)
-        self.assertIn("0x50 R", labels)
+        self.assertIn("50:Write", labels)
+        self.assertIn("50:Read", labels)
         self.assertIn("17", labels)
         self.assertIn("ack", kinds)
         self.assertIn("nack", kinds)
-        addr = next(m for m in marks if m["label"] == "0x50 W")
+        addr = next(m for m in marks if m["label"] == "50:Write")
         self.assertTrue(addr["show_label"])
         # Full-capture density: byte labels suppressed, marks
-        # still bounded (no smear).  Width scales with the capture
-        # span so the px/us density matches the real 500 us capture
-        # at 200 px (the synthetic fixture spans ~192 us).
-        dense_width = max(40, int(200 * (full[1] - full[0]) / 500.0))
+        # still bounded (no smear).
         dense = gui_model.decode_marks(
-            out["detail"], full[0], full[1], dense_width)
+            out["detail"], full[0], full[1], 200)
         self.assertTrue(all(
             not m.get("show_label") for m in dense
             if m["kind"] in ("addr", "data")))
@@ -384,14 +373,14 @@ def _synth_i2c(segments):
 
 
 class Test10Bit(unittest.TestCase):
-    """the project owner 2026-12-14 16:43: 10-bit support. No 10-bit DUT —
+    """Maintainer 2026-12-14 16:43: 10-bit support. No 10-bit DUT —
     synthetic offline verification (write / read / Sr-read);
     live pending a 10-bit device."""
 
     def _packets(self, segments):
         from packetizer import build_packets
         t, scl, sda = _synth_i2c(segments)
-        items = p1.load_profile(p1.PROFILE_PATH, 5.0, "Fm")
+        items = p1.load_profile(p1.REGISTRY_PATH, 5.0, "Fm")
         _res, detail = measure_live(t, scl, sda, 5.0, "Fm", items)
         return build_packets(detail), detail
 
@@ -419,7 +408,7 @@ class Test10Bit(unittest.TestCase):
         self.assertIsNone(pkt["address_7bit"])
         marks = gui_model.decode_marks(detail, -10, 400, 1200)
         labels = [m["label"] for m in marks]
-        self.assertIn("0x1A5 W", labels)
+        self.assertIn("1A5:Write", labels)
         self.assertIn("17", labels)
 
     def test_10bit_sr_read_synthetic(self):
@@ -435,8 +424,10 @@ class Test10Bit(unittest.TestCase):
             [(0x1A5, 10, "WRITE"), (0x1A5, 10, "READ")])
         marks = gui_model.decode_marks(detail, -10, 500, 1400)
         labels = [m["label"] for m in marks]
-        self.assertIn("0x1A5 W", labels)
-        self.assertIn("0x1A5 R", labels)
+        self.assertIn("1A5:Write", labels)
+        # v36 scope presentation: Sr Read header shows
+        # 79:Read (backend segment stays 0x1A5/10-bit above).
+        self.assertIn("79:Read", labels)
         self.assertIn("Sr", labels)
 
     def test_reserved_0x79_nack_stays_7bit(self):
@@ -449,7 +440,7 @@ class Test10Bit(unittest.TestCase):
         self.assertEqual(pkt["address_bits"], 7)
         self.assertEqual(pkt["address_7bit"], 0x79)
         marks = gui_model.decode_marks(detail, -10, 300, 1000)
-        self.assertIn("0x79 W", [m["label"] for m in marks])
+        self.assertIn("79:Write", [m["label"] for m in marks])
 
 
 if __name__ == "__main__":
@@ -457,7 +448,7 @@ if __name__ == "__main__":
 
 
 class TestOfflinePairImport(unittest.TestCase):
-    """the project owner 2026-12-14 17:29: CSV merged or ch1/ch2 pair; WFM
+    """Maintainer 2026-12-14 17:29: CSV merged or ch1/ch2 pair; WFM
     single-channel files must pair-import with the same UX."""
 
     def _touch(self, tmp, name, content=b""):
@@ -551,9 +542,12 @@ class TestOfflinePairImport(unittest.TestCase):
                 load_offline_pair(a, shifted)
 
     def test_wfm_pair_loads_when_parser_available(self):
-        sine = os.path.join(
-            _GOAL, "files", "reference-repos", "TekHSI",
-            "examples", "sample_waveforms", "test_sine.wfm")
+        import glob as _glob
+        _hits = _glob.glob(os.path.join(
+            _GOAL, "files", "reference-repos", "*",
+            "examples", "sample_waveforms", "test_sine.wfm"))
+        sine = _hits[0] if _hits else os.path.join(
+            _GOAL, "files", "reference-repos", "test_sine.wfm")
         if not os.path.isfile(sine):
             self.skipTest("sample wfm absent")
         import shutil
@@ -589,7 +583,7 @@ class TestOfflinePairImport(unittest.TestCase):
 
 
 class TestPanAndSplitter(unittest.TestCase):
-    """the project owner 2026-12-14 17:40: drag-pan the preview, draggable
+    """Maintainer 2026-12-14 17:40: drag-pan the preview, draggable
     splitter between waveform and results table."""
 
     def test_pan_view_direction_and_clamp(self):
@@ -616,17 +610,21 @@ class TestPanAndSplitter(unittest.TestCase):
             gui_model.pan_view(None, 50, 500, 0.0, 400.0))
 
     def test_gui_has_pan_bindings_and_splitter(self):
+        # Reskin batch replaced the draggable splitter with the
+        # fixed proposal layout (banner/waveform/nav/tables);
+        # drag-pan bindings must remain.
         src = open(os.path.join(_PHASE2, "gui_app.py"),
                    encoding="utf-8").read()
-        self.assertIn("ttk.Panedwindow", src)
+        self.assertIn("elec_card", src)
+        self.assertIn("decode_card", src)
         self.assertIn('canvas.bind("<B1-Motion>"', src)
         self.assertIn("gui_model.pan_view", src)
 
 
 class TestFigure38LaneOrder(unittest.TestCase):
-    """the project owner 2026-12-15: waveform preview follows UM10204
+    """Maintainer 2026-12-15: waveform preview follows UM10204
     Figure 38 — SDA lane on top, SCL below, decode band at the
-    bottom (the project owner 14:51); HTML/export PNGs align SDA over SCL."""
+    bottom (Maintainer 14:51); HTML/export PNGs align SDA over SCL."""
 
     def test_gui_lane_order_sda_over_scl(self):
         self.assertEqual(gui_model.LANE_ORDER, ("SDA", "SCL"))
@@ -638,7 +636,11 @@ class TestFigure38LaneOrder(unittest.TestCase):
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
-        fig, ax_sda, ax_scl = p1._fig38_axes(plt, "t")
+        # Stage 1.7: axes are registry-lane-driven; assertions
+        # (SDA over SCL) unchanged.
+        lanes = p1._lane_config(p1.registry(), 5.0)
+        fig, axes = p1._fig38_axes(plt, "t", lanes)
+        ax_sda, ax_scl = axes
         try:
             self.assertEqual(ax_sda.get_ylabel(), "SDA (V)")
             self.assertEqual(ax_scl.get_ylabel(), "SCL (V)")
@@ -649,15 +651,13 @@ class TestFigure38LaneOrder(unittest.TestCase):
             plt.close(fig)
 
 
-REAL_TEK000 = os.path.join(_GOAL, "files", "example_waveforms",
-                           "Tek000_ALL.csv")
-HAS_REAL_TEK000 = os.path.isfile(REAL_TEK000)
-TEK000 = REAL_TEK000 if HAS_REAL_TEK000 else FIXTURE
+TEK000 = os.path.join(_GOAL, "files", "example_waveforms",
+                      "Tek000_ALL.csv")
 
 
 class TestDecodeDrawerModel(unittest.TestCase):
     """Proposal A pure logic: row shaping, count text, jump
-    window (the project owner 2026-12-16; preflight 2026-12-17)."""
+    window (Maintainer 2026-12-16; preflight 2026-12-17)."""
 
     ROW79 = {"packet_id": 1, "t_start_us": 415.245,
              "t_stop_us": 606.970, "address_7bit": 0x79,
@@ -668,9 +668,17 @@ class TestDecodeDrawerModel(unittest.TestCase):
 
     def test_format_row_no_internal_labels_0x79_7bit(self):
         cells = gui_model.format_decode_row(self.ROW79)
+        # v36 scope style (Maintainer 2026-12-23): 11110XX0 + second
+        # byte compose the 10-bit address even when NACKed
+        # (102:Write, second byte not in Data); Error carries
+        # the scope Unexpected NACK wording. Backend row
+        # (address_7bit 0x79, data_hex) is unchanged.
         self.assertEqual(
-            cells, ("1", "415.245", "0x79", "W",
-                     "F2 02 F3 BE", "NACK NACK NACK NACK"))
+            cells, ("2", "415.24500µs", "102:Write",
+                     "F3 BE", "NACK NACK NACK",
+                     "Unexpected NACK on Addr(2); "
+                     "Unexpected NACK on Data"))
+        self.assertTrue(gui_model.decode_row_is_error(self.ROW79))
         text = " ".join(cells)
         self.assertNotIn("no_scope_decode", text)
         self.assertNotIn("scope_cross_check", text)
@@ -681,10 +689,66 @@ class TestDecodeDrawerModel(unittest.TestCase):
             {"packet_id": 0, "t_start_us": None,
              "address_hex": None, "rw": None, "data_hex": "",
              "ack_flags": ""})
-        self.assertEqual(cells, ("0", "—", "—", "—", "—", "—"))
+        self.assertEqual(cells, ("1", "—", "—", "--", "--", "--"))
+
+    def test_format_row_a0_a1_and_sr_strip(self):
+        """v33 scope style (supersedes merged-row format):
+        Address "50:Write"/"50:Read", Data = this
+        transaction's data bytes only, Ack "--" when expected
+        (incl. normal end-of-read NACK, not red)."""
+        write = {"packet_id": 0, "index": 1, "t_start_us": 1.0,
+                 "address_7bit": 0x50, "address_hex": "50",
+                 "address_byte": "A0", "rw": "WRITE",
+                 "data_hex": "A0 17", "ack_flags": "ACK ACK",
+                 "address_byte_indexes": [0]}
+        self.assertEqual(gui_model.format_decode_row(write),
+                         ("1", "1.00000µs", "50:Write",
+                          "17", "--", "--"))
+        self.assertFalse(gui_model.decode_row_is_error(write))
+        read = dict(write, index=2, rw="READ", address_byte="A1",
+                    data_hex="A1 3E", ack_flags="ACK NACK")
+        cells = gui_model.format_decode_row(read)
+        self.assertEqual(cells[2], "50:Read")
+        self.assertEqual(cells[3], "3E")
+        self.assertEqual(cells[4], "--")  # end-of-read NACK
+        self.assertFalse(gui_model.decode_row_is_error(read))
+        # Unexpected NACKs are shown and red: write data NACK,
+        # non-final read data NACK, address NACK.
+        bad_write = dict(write, ack_flags="ACK NACK")
+        self.assertEqual(
+            gui_model.format_decode_row(bad_write)[4], "NACK")
+        self.assertTrue(gui_model.decode_row_is_error(bad_write))
+        bad_read = dict(read, data_hex="A1 3E 3F",
+                        ack_flags="ACK NACK NACK")
+        self.assertTrue(gui_model.decode_row_is_error(bad_read))
+        # Address-only transaction: Data "--", never the
+        # address byte masquerading as data.
+        only = dict(write, data_hex="A0", ack_flags="ACK")
+        self.assertEqual(gui_model.format_decode_row(only)[3:],
+                         ("--", "--", "--"))
+
+    def test_search_still_hits_a0_a1_f2(self):
+        """Backend data_hex/address_byte untouched: A0/A1/F2
+        search tokens keep hitting after the presentation fix."""
+        import decode_table
+        rows = []
+        for pid, ab, dh in ((0, "A0", "A0 17 A1 3E"),
+                            (1, "F2", "F2 02")):
+            row = {"packet_id": pid, "t_start_us": float(pid),
+                   "address_7bit": 0x50 if pid == 0 else 0x79,
+                   "address_hex": "50" if pid == 0 else "79",
+                   "address_byte": ab, "rw": "WRITE",
+                   "data_hex": dh, "ack_flags": "ACK ACK",
+                   "fail_items": [], "worst_items": []}
+            row["search_text"] = decode_table._search_text(row)
+            rows.append(row)
+        for q, want in (("A0", [0]), ("A1", [0]), ("F2", [1])):
+            self.assertEqual(
+                [r["packet_id"]
+                 for r in decode_table.search(rows, q)], want, q)
 
     def test_10bit_row_via_build_decode_rows_shows_0x1a5(self):
-        """True path (the reviewer finding, v24 fix): synthetic 10-bit
+        """True path (Verifier finding, v24 fix): synthetic 10-bit
         packet -> gui_app._build_decode_rows -> row ->
         format_decode_row. build_decode_table alone leaves
         address_7bit/address_hex None for 10-bit, which showed
@@ -694,7 +758,7 @@ class TestDecodeDrawerModel(unittest.TestCase):
         import gui_app
         t, scl, sda = _synth_i2c(
             [([(0xF2, True), (0xA5, True), (0x17, True)], False)])
-        items = p1.load_profile(p1.PROFILE_PATH, 5.0, "Fm")
+        items = p1.load_profile(p1.REGISTRY_PATH, 5.0, "Fm")
         results, detail = measure_live(t, scl, sda, 5.0, "Fm",
                                        items)
         rows = gui_app._build_decode_rows(results, detail,
@@ -707,24 +771,25 @@ class TestDecodeDrawerModel(unittest.TestCase):
         self.assertIsNone(row["address_hex"])
         self.assertEqual(row["data_hex"], "F2 A5 17")
         cells = gui_model.format_decode_row(row)
-        self.assertEqual(cells[2], "0x1A5")
-        self.assertEqual(cells[3], "W")
-        # Search behaviour unchanged (backend untouched): the
-        # header/low bytes hit, the combined 10-bit address
-        # does not.
+        self.assertEqual(cells[2], "1A5:Write")
+        self.assertEqual(cells[3], "17")
+        self.assertEqual(cells[4], "--")
+        # Search (v36): header/low bytes hit, and the
+        # presented combined 10-bit address hits too.
         self.assertEqual(len(decode_table.search(rows, "A5")), 1)
         self.assertEqual(len(decode_table.search(rows, "F2")), 1)
-        self.assertEqual(len(decode_table.search(rows, "1A5")), 0)
+        self.assertEqual(len(decode_table.search(rows, "1A5")), 1)
 
     def test_count_text_empty_zero_hits(self):
+        # v33: scope-style "N Packets Decoded" title count.
         self.assertEqual(gui_model.decode_count_text(2, 2, ""),
-                         "共 2 筆")
+                         "2 Packets Decoded")
         self.assertEqual(gui_model.decode_count_text(1, 2, "79"),
-                         "命中 1 / 共 2 筆")
+                         "命中 1 / 共 2 筆（2 Packets Decoded）")
         zero = gui_model.decode_count_text(0, 2, "FF")
         self.assertIn("命中 0 / 共 2 筆", zero)
         self.assertIn("查無符合封包", zero)
-        self.assertIn("共 0 筆",
+        self.assertIn("0 Packets Decoded",
                       gui_model.decode_count_text(0, 0, ""))
 
     def test_jump_window_centres_packet_start(self):
@@ -781,9 +846,15 @@ class TestDecodeDrawerModel(unittest.TestCase):
         with open(os.path.join(_PHASE2, "gui_app.py"),
                   encoding="utf-8") as f:
             src = f.read()
-        self.assertIn("▸ Decode 搜尋", src)          # collapsed label
+        # v34 i18n: labels live in i18n.py, gui_app uses keys.
+        self.assertIn("gui_app.expand_decode", src)  # collapsed label
         self.assertIn('"decode_expanded": False', src)
-        self.assertIn("decode_table.search(rows, query)", src)
+        # Reskin batch: decode panel same-screen by default,
+        # A0/A1 presentation, nav strip with worst jump.
+        self.assertIn("set_decode_drawer(True)", src)
+        self.assertIn("gui_app.go_to_worst", src)
+        self.assertIn("apply_theme", src)
+        self.assertIn("decode_table.search(rows, query,", src)
         self.assertIn("gui_model.decode_jump_window", src)
         # Jump/scale must not re-centre on the selected instance.
         self.assertIn("update_instance_nav(follow_instance=False)",
@@ -791,6 +862,8 @@ class TestDecodeDrawerModel(unittest.TestCase):
         self.assertIn('"<<TreeviewSelect>>", on_decode_select', src)
 
 
+@unittest.skipUnless(os.path.isfile(TEK000),
+                     "example capture absent")
 class TestDecodeDrawerWiring(unittest.TestCase):
     """Gap 1 (live passthrough) + gap 2 (offline build) with the
     preflight acceptance numbers (2026-12-17)."""
@@ -810,17 +883,19 @@ class TestDecodeDrawerWiring(unittest.TestCase):
     def tearDownClass(cls):
         cls._tmp.cleanup()
 
-    @unittest.skipUnless(
-        HAS_REAL_TEK000,
-        "real Tek000 capture absent (golden two-packet decode "
-        "table; not shipped in the public repo)")
     def test_offline_builds_decode_table_tek000(self):
         import decode_table
         rows = self.out["decode_table"]
-        self.assertEqual(len(rows), 2)
-        for query, n in (("50", 1), ("79", 1), ("3E", 1),
+        # v33: 2 packets -> 3 transactions (50 Write, 50
+        # Read, 79 Write), Index 1..3.
+        self.assertEqual(len(rows), 3)
+        self.assertEqual([r["index"] for r in rows], [1, 2, 3])
+        self.assertEqual([r["packet_id"] for r in rows],
+                         [0, 0, 1])
+        for query, n in (("50", 2), ("79", 1), ("3E", 1),
                          ("nack", 2), ("50 nack", 1), ("FF", 0),
-                         ("", 2)):
+                         ("A0", 1), ("A1", 1), ("F2", 1),
+                         ("", 3)):
             self.assertEqual(
                 len(decode_table.search(rows, query)), n, query)
         hit = decode_table.search(rows, "79")[0]
@@ -842,8 +917,9 @@ class TestDecodeDrawerWiring(unittest.TestCase):
             out = self.gui_app.run_offline_measurement(
                 s, outdir=tmp)
         rows = out["decode_table"]
-        self.assertEqual(len(rows), 1)
-        self.assertEqual(len(decode_table.search(rows, "50")), 1)
+        # v33: 1 packet (Write+Sr+Read) -> 2 transactions.
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(len(decode_table.search(rows, "50")), 2)
         self.assertEqual(len(decode_table.search(rows, "79")), 0)
 
     def test_offline_build_failure_surfaces_outputs_kept(self):
@@ -870,7 +946,9 @@ class TestDecodeDrawerWiring(unittest.TestCase):
             self.assertTrue(os.listdir(tmp))  # csv/json saved
         with open(os.path.join(_PHASE2, "gui_app.py"),
                   encoding="utf-8") as f:
-            self.assertIn('"Decode 建表失敗"', f.read())
+            # v34 i18n: title text is the zh value of this key.
+            self.assertIn("gui_app.decode_table_build_failed",
+                          f.read())
 
     def test_live_passthrough_and_fallback_build(self):
         # Passthrough: finish_live_run's rows pass through as-is.
@@ -884,9 +962,7 @@ class TestDecodeDrawerWiring(unittest.TestCase):
         rows = self.gui_app._live_decode_table(
             {"results": self.out["results"],
              "detail": self.out["detail"]})
-        # Tek000 has 2 packets; the synthetic fixture standing in
-        # for it in the public repo has 1.
-        self.assertEqual(len(rows), 2 if HAS_REAL_TEK000 else 1)
+        self.assertEqual(len(rows), 3)  # v33 transactions
         self.assertTrue(all(
             r["scope_cross_check"] == "not_checked" for r in rows))
 
@@ -910,7 +986,7 @@ class TestDecodeDrawerWiring(unittest.TestCase):
                 pass
 
         def fake_finish(flow, t_, ch_, vdd, mode, outdir,
-                        source_label, cap=None, stem=None):
+                        source_label, cap=None, stem=None, **_kw):
             return {"results": {}, "detail": {},
                     "live_meta": {}, "csv": "c.csv",
                     "json": "c.json", "decode_table": sentinel}

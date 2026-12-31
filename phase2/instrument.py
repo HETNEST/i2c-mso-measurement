@@ -7,10 +7,14 @@ acquisition.py calls these builders; the GUI and the measurement
 engine never see an SCPI string. Page numbers refer to the 4-5-6
 Series MSO Programmer Manual (077-1898-05); MSO 2 / MDO 3 differences
 come from the three-manual SCPI report and are selected by
-capability.model_entry()["command_tree"] / model — the MSO 2 branch
-below covers only the 6 documented difference classes; MDO 3 has its
-own translation table and is NOT implemented here (Stage 5.5 decision
-point: MDO 3 stays unsupported in Phase 2 core).
+capability.model_entry()["command_tree"] / model. v32 (Maintainer
+2026-12-23): 2/4/5 Series MSO (incl. non-B) share the new tree;
+MDO32/MDO34 take the independent MDO3 path below, translated
+command-by-command from the 3 Series MDO manual (077149806;
+PDF page numbers cited per builder). Anything the MDO manual
+does not document is NOT silently sent the MSO string: it is
+either translated, explicitly degraded, or refused (see the
+v32 acceptance note's 待查證清單).
 
 Two threshold systems, kept separate (design §0.1.3, risk R-8):
   * measurement reference levels: 0.3/0.7 x VDD (setup_ref_levels)
@@ -23,13 +27,19 @@ import csv
 
 import numpy as np
 
+
+def _is_mdo3(model):
+    """MDO3 path selector: actual model (MDO32/MDO34) or the
+    legacy "MDO3" token older callers/tests pass."""
+    return model in ("MDO32", "MDO34", "MDO3")
+
 # ------------------------------------------------------------------
 # Step 2: state cleanup (manual pp.469, 607, 744)
 # ------------------------------------------------------------------
-def cmd_clear_state():
+def cmd_clear_state(model="MSO46B"):
     """Clear previous state before a run.
 
-    BUGFIX 2026-12-11 (S1 live failure, the project owner 2026-12-11 10:49,
+    BUGFIX 2026-12-11 (S1 live failure, Maintainer 2026-12-11 10:49,
     run-report §17): the old second command was bare
     "MEASUrement:DELete". The 4-5-6 manual p.744 defines
     MEASUrement:DELete <QString> — the measurement name
@@ -38,10 +48,12 @@ def cmd_clear_state():
     MEASUrement:DELETEALL (no argument, manual p.745) deletes all
     active measurement instances, which is exactly what step 2 wants;
     the MSO 2 manual (077-1776-08, p.2-422) defines the same
-    command. MDO 3 has neither (fixed MEAS<x>:STATE slots) but is
-    refused by CapabilityProfile today (not in MODEL_TABLE), so no
-    MDO 3 branch is needed yet.
+    command. MDO 3 has neither DELETEALL nor ADDNew (fixed
+    MEAS<x>:STATE slots, manual p.426): its cleanup is *CLS
+    only here; builtin_check's MDO path owns the slots.
     """
+    if _is_mdo3(model):
+        return ["*CLS"]
     return ["*CLS", "MEASUrement:DELETEALL"]
 
 
@@ -50,7 +62,7 @@ def cmd_read_errors():
 
 
 # ------------------------------------------------------------------
-# Step 0.5: default setup (the project owner 2026-12-11 14:14 — S1 new direction)
+# Step 0.5: default setup (Maintainer 2026-12-11 14:14 — S1 new direction)
 # ------------------------------------------------------------------
 def cmd_default_setup():
     """*RST — reset the instrument to factory default settings
@@ -66,7 +78,7 @@ def cmd_default_setup():
 
     REVERSAL (run-report §21): the flow previously never reset the
     instrument ("live 流程不重置儀器，避免清掉用戶設定",
-    run-report §13.2) — the project owner 2026-12-11 overruled this: S1 now
+    run-report §13.2) — Maintainer 2026-12-11 overruled this: S1 now
     starts from a known default state so a stale trigger, scale,
     or bus setup from a previous session cannot leak into the
     measurement. The caller waits for *OPC? after writing it.
@@ -77,9 +89,46 @@ def cmd_default_setup():
 # ------------------------------------------------------------------
 # Step 3: channel setup (manual pp.445-468)
 # ------------------------------------------------------------------
-def cmd_setup_channel(ch, vdd, scale_v_per_div=1.0, offset_v=2.5):
+# Channel bandwidth choices (Maintainer 2026-12-23): "full" = no limit
+# (the historical behaviour), "20mhz" = limit both channels to
+# 20 MHz. Manual basis, re-verified 2026-12-23 against the goal
+# files reference PDFs: 4-5-6 Series Programmer Manual p.445 and
+# 2 Series MSO Programmer Manual pp.2-185~2-186 both define
+# CH<x>:BANdwidth {<NR3>|FULl} / CH<x>:BANdwidth?, example
+# "CH1:BANDWIDTH 20 sets the bandwidth of Channel 1 to 20 MHz",
+# query returns the approximate realized bandwidth in Hz
+# (example 500.0000E+06), <NR3> is geometrically rounded to an
+# available bandwidth, FULl disables limiting. NOTE the 3 Series
+# MDO manual (p.2-199) example writes 20E6 instead -- a different
+# unit convention, so the MDO3 path writes 20E6 (v32). Either
+# way the flow's readback verification rejects any realized
+# value that is not ~20 MHz instead of silently accepting a
+# wrong-unit write.
+CHANNEL_BANDWIDTHS = ("full", "20mhz")
+BANDWIDTH_20MHZ_HZ = 20.0e6
+
+
+def cmd_channel_bandwidth(ch, bandwidth="full", model="MSO46B"):
+    """CH<x>:BANdwidth FULl | 20 (MSO) | 20E6 (MDO3, p.221)."""
+    if bandwidth == "full":
+        return "CH%d:BANdwidth FULl" % ch
+    if bandwidth == "20mhz":
+        arg = "20E6" if _is_mdo3(model) else "20"
+        return "CH%d:BANdwidth %s" % (ch, arg)
+    raise ValueError("unknown channel bandwidth %r (expected %s)"
+                     % (bandwidth, "/".join(CHANNEL_BANDWIDTHS)))
+
+
+def cmd_channel_bandwidth_query(ch):
+    """CH<x>:BANdwidth? — approximate realized bandwidth, Hz."""
+    return "CH%d:BANdwidth?" % ch
+
+
+def cmd_setup_channel(ch, vdd, scale_v_per_div=1.0, offset_v=2.5,
+                      bandwidth="full", model="MSO46B"):
     """CH<x>: DC coupling, 1 MOhm termination (TPP1000 passive probe —
-    never 50 Ohm), full bandwidth, scale/offset.
+    never 50 Ohm), channel bandwidth (full / 20 MHz limit,
+    Maintainer 2026-12-23), scale/offset.
 
     VDD 5 V: 1 V/div puts the ~5 V waveform over ~5 divisions.
 
@@ -91,12 +140,12 @@ def cmd_setup_channel(ch, vdd, scale_v_per_div=1.0, offset_v=2.5):
     tolerates exactly that error, reads TERmination? back and
     continues. The decision is deliberately probe-independent:
     MSO 2 has the TERmination command but NO probe SCPI at all, so
-    no PRObe:ID? branch may gate the write (the project owner 2026-12-11 11:48).
+    no PRObe:ID? branch may gate the write (Maintainer 2026-12-11 11:48).
     """
     return [
         "CH%d:COUPling DC" % ch,
         "CH%d:TERmination 1.0E6" % ch,
-        "CH%d:BANdwidth FULl" % ch,
+        cmd_channel_bandwidth(ch, bandwidth, model=model),
         "CH%d:SCAle %g" % (ch, scale_v_per_div),
         "CH%d:OFFSet %g" % (ch, offset_v),
     ]
@@ -110,9 +159,9 @@ def cmd_termination_query(ch):
     return "CH%d:TERmination?" % ch
 
 
-def cmd_channel_enable(ch):
+def cmd_channel_enable(ch, model="MSO46B"):
     """DISPlay:GLOBal:CH<x>:STATE ON — display (enable) a channel.
-    the project owner 2026-12-11 S1 sequence step 2 ("CH1 & CH2 enable").
+    Maintainer 2026-12-11 S1 sequence step 2 ("CH1 & CH2 enable").
     After *RST the default setup leaves CH2 off; the fetch
     preflight (waveform_fetch.preflight_sources) treats display-off
     as "no data" (warning-only), and the screen shows nothing for
@@ -120,14 +169,21 @@ def cmd_channel_enable(ch):
     step 3 and reads the state back (invariant a). Manual p.502
     (query form; the same command group is already queried
     unguarded by the fetch preflight on every model, so no new
-    cross-series risk)."""
+    cross-series risk). MDO3 has no DISPlay:GLOBal group: its
+    channel display switch is SELect:CH<x> {ON|OFF} (manual
+    p.701; also resets acquisition -- step 3 runs before any
+    acquisition, so that is harmless here)."""
+    if _is_mdo3(model):
+        return "SELect:CH%d ON" % ch
     return "DISPlay:GLOBal:CH%d:STATE ON" % ch
 
 
-def cmd_channel_enable_query(ch):
+def cmd_channel_enable_query(ch, model="MSO46B"):
     """DISPlay:GLOBal:CH<x>:STATE? — read back the channel display
     state; the live instrument answers "1" (step-3 probe,
-    2026-12-11)."""
+    2026-12-11). MDO3: SELect:CH<x>? (manual p.701)."""
+    if _is_mdo3(model):
+        return "SELect:CH%d?" % ch
     return "DISPlay:GLOBal:CH%d:STATE?" % ch
 
 
@@ -142,6 +198,19 @@ def cmd_probe_gain(ch):
 # ------------------------------------------------------------------
 # Step 4: horizontal / acquisition (manual pp.217-220, 655-661)
 # ------------------------------------------------------------------
+MDO_RECORD_LENGTHS = (1000, 10000, 100000, 1000000, 5000000,
+                      10000000)
+
+
+def mdo_record_length(requested):
+    """Next documented MDO3 record length >= requested
+    (manual p.339), capped at 10M."""
+    for value in MDO_RECORD_LENGTHS:
+        if requested <= value:
+            return value
+    return MDO_RECORD_LENGTHS[-1]
+
+
 def cmd_setup_horizontal(record_length, timebase_s_per_div,
                           position=50, model="MSO46B"):
     """HORizontal:RECOrdlength REQUIRES Manual mode first (SCPI report
@@ -149,13 +218,33 @@ def cmd_setup_horizontal(record_length, timebase_s_per_div,
     ACQuire:STOPAfter SEQuence = single acquisition for measurement.
     """
     cmds = []
-    if model != "MDO3":
+    samplerate = record_length / (timebase_s_per_div * 10.0)
+    if _is_mdo3(model):
+        # MDO3 (manual p.339): no HORizontal:MODe/CONFIGure;
+        # RECOrdlength is set directly and only takes the
+        # discrete values 1k/10k/100k/1M/5M/10M. Snap UP to
+        # the next documented value (never coarser dt than
+        # requested; the readback/degradation logic records
+        # the actual). SAMPLERate is query-only (p.340).
+        record_length = mdo_record_length(record_length)
+        cmds += ["HORizontal:RECOrdlength %d" % record_length]
+    else:
+        # v37.6 (record-length audit, manual 077-1898-06):
+        # RL = SR x window, so capping points at a fixed window
+        # requires lowering SR too. Formal path carries :MODE:
+        # (HORizontal:MODE:SAMPLERate / MODE:RECOrdlength); the
+        # legacy HORizontal:RECOrdlength write alone left the
+        # MSO58B at 6.25 GS/s / 12.5M pts for a 2 ms window.
+        # Sequence: MANual -> SAMPLERate -> RECOrdlength last.
+        # MSO2 shares the command set (not page-verified;
+        # readback decides, degradation is recorded).
         cmds += [
             "HORizontal:MODe MANual",
             "HORizontal:MODe:MANual:CONFIGure RECORDLength",
+            "HORizontal:MODE:SAMPLERate %g" % samplerate,
+            "HORizontal:MODE:RECOrdlength %d" % record_length,
         ]
     cmds += [
-        "HORizontal:RECOrdlength %d" % record_length,
         "HORizontal:SCAle %g" % timebase_s_per_div,
         "HORizontal:POSition %g" % position,
         "ACQuire:MODe SAMple",
@@ -164,27 +253,51 @@ def cmd_setup_horizontal(record_length, timebase_s_per_div,
     return cmds
 
 
-def cmd_horizontal_readback():
-    return ["HORizontal:RECOrdlength?", "HORizontal:SAMPLERate?"]
+def cmd_horizontal_record_length_query():
+    """HORizontal:RECOrdlength? -- read back the record length
+    in points (HiSLIP A/B probe original-setup capture)."""
+    return "HORizontal:RECOrdlength?"
+
+
+def cmd_restore_horizontal(timebase_s_per_div, record_length):
+    """Restore a previously read horizontal scale/record length
+    (HiSLIP A/B timing probe cleanup, Maintainer 2026-12-23). Only
+    the two values the probe changed; no mode/acquire writes."""
+    return ["HORizontal:SCAle %g" % timebase_s_per_div,
+            "HORizontal:RECOrdlength %d" % record_length]
 
 
 # ------------------------------------------------------------------
 # Step 5: measurement reference levels (manual pp.730-731, 952)
 # ------------------------------------------------------------------
-def ref_levels(vdd):
+def ref_levels(vdd, levels_v=None):
     """Measurement levels: 0.3 x VDD and 0.7 x VDD. VDD is a parameter
-    (user input, default 5.0 V) — never hard-coded into a command."""
-    return {"rise_low": 0.3 * vdd, "rise_high": 0.7 * vdd,
-            "fall_low": 0.3 * vdd, "fall_high": 0.7 * vdd}
+    (user input, default 5.0 V) — never hard-coded into a command.
+    levels_v=(low, high) absolute volts overrides for SMBus fixed
+    thresholds (VIL 0.8 V / VIH 1.35 or 2.1 V, v37); the SCPI
+    strings are the same absolute-level commands either way."""
+    if levels_v is not None:
+        low, high = levels_v
+    else:
+        low, high = 0.3 * vdd, 0.7 * vdd
+    return {"rise_low": low, "rise_high": high,
+            "fall_low": low, "fall_high": high}
 
 
-def cmd_setup_ref_levels(ch, vdd, model="MSO46B"):
-    lv = ref_levels(vdd)
-    if model == "MDO3":
-        raise ValueError("MDO 3 uses a single global reference-level "
-                         "pair (MEASUrement:REFLevel:ABSolute:HIGH/LOW); "
-                         "MDO 3 translation is a Stage 5.5 decision point, "
-                         "not implemented in Phase 2 core")
+def cmd_setup_ref_levels(ch, vdd, model="MSO46B", levels_v=None):
+    lv = ref_levels(vdd, levels_v=levels_v)
+    if _is_mdo3(model):
+        # MDO3 (manual pp.434-437): one global pair, no
+        # per-channel/per-edge levels. METHod ABSolute first,
+        # then HIGH=0.7xVDD / LOW=0.3xVDD. The ch argument is
+        # meaningless here; acquisition writes this once.
+        return [
+            "MEASUrement:REFLevel:METHod ABSolute",
+            "MEASUrement:REFLevel:ABSolute:HIGH %g"
+            % lv["rise_high"],
+            "MEASUrement:REFLevel:ABSolute:LOW %g"
+            % lv["rise_low"],
+        ]
     return [
         "MEASUrement:REFLevels:TYPE PERSource",
         "MEASUrement:CH%d:REFLevels:ABSolute:TYPE UNIQue" % ch,
@@ -205,9 +318,10 @@ def decode_threshold(vdd, fraction=0.5):
 
 
 def cmd_setup_i2c_decode(bus="B1", clock_ch=1, data_ch=2, vdd=5.0,
-                         threshold=None, model="MSO46B"):
+                         threshold=None, model="MSO46B",
+                         include_rw=False):
     thr = threshold if threshold is not None else decode_threshold(vdd)
-    # BUS:ADDNew first, always: the project owner's recorded manual operation
+    # BUS:ADDNew first, always: Maintainer' recorded manual operation
     # (scope_operation.txt 2026-12-11) starts the bus setup with
     # "add new bus1", and S1 now begins with *RST, after which no
     # bus exists — the v10 probe confirmed ADDNew is accepted on
@@ -215,6 +329,24 @@ def cmd_setup_i2c_decode(bus="B1", clock_ch=1, data_ch=2, vdd=5.0,
     # only worked before because a bus from an earlier session was
     # still there (G6); after *RST that is no longer guaranteed.
     # (The old code wrote ADDNew for MSO24 only.)
+    if _is_mdo3(model):
+        # MDO3 decode (manual pp.173-207): no BUS:ADDNew, no
+        # per-line THReshold, no DISplay:WAVEView bus state.
+        # Sources BUS:B1:I2C:CLOCk/DATa:SOUrce (pp.177-178),
+        # level via bus-level BUS:THReshold:CH<x> (p.206, one
+        # threshold per channel, shared decode+trigger),
+        # RWINClude (p.177), FORMat HEXadecimal (p.174),
+        # display BUS:B1:STATE ON (p.200).
+        return [
+            "BUS:%s:TYPe I2C" % bus,
+            "BUS:%s:I2C:CLOCk:SOUrce CH%d" % (bus, clock_ch),
+            "BUS:%s:I2C:DATa:SOUrce CH%d" % (bus, data_ch),
+            "BUS:THReshold:CH%d %g" % (clock_ch, thr),
+            "BUS:THReshold:CH%d %g" % (data_ch, thr),
+            "BUS:%s:I2C:ADDRess:RWINClude %d" % (bus, 1 if include_rw else 0),
+            "BUS:%s:DISplay:FORMat HEXadecimal" % bus,
+            "BUS:%s:STATE ON" % bus,
+        ]
     cmds = ['BUS:ADDNew "%s"' % bus,
             "BUS:%s:TYPe I2C" % bus]
     cmds += [
@@ -222,7 +354,7 @@ def cmd_setup_i2c_decode(bus="B1", clock_ch=1, data_ch=2, vdd=5.0,
         "BUS:%s:I2C:DATa:SOUrce CH%d" % (bus, data_ch),
         "BUS:%s:I2C:CLOCk:THReshold %g" % (bus, thr),
         "BUS:%s:I2C:DATa:THReshold %g" % (bus, thr),
-        "BUS:%s:I2C:RWINADDR 0" % bus,          # show 7-bit address
+        "BUS:%s:I2C:RWINADDR %d" % (bus, 1 if include_rw else 0),  # v37.10 Include R/W (app note p.4); 0 = 7-bit address
         "BUS:%s:DISplay:FORMat HEX" % bus,
         "DISplay:WAVEView1:BUS:%s:STATE ON" % bus,
     ]
@@ -247,33 +379,46 @@ I2C_TRIGGER_CONDITIONS = ("STARt", "STOP", "REPEATstart", "ACKMISS",
                           "ADDRess", "DATa", "ADDRANDDATA")
 
 
-def cmd_setup_i2c_condition_trigger(condition, bus="B1"):
+def cmd_setup_i2c_condition_trigger(condition, bus="B1",
+                                    model="MSO46B"):
     """Bus trigger on a plain I2C condition (manual p.1638:
     TRIGger:A:BUS:B<x>:I2C:CONDition {STARt|STOP|REPEATstart|
     ACKMISS|ADDRess|DATa|ADDRANDDATA}). STARt/STOP/REPEATstart/
     ACKMISS need no address/data values; ADDRess/DATa/ADDRANDDATA
     go through cmd_setup_i2c_trigger (binary value strings).
     Offline fake-verified 2026-12-14; STOP/REPEATstart/ACKMISS
-    still await a live probe on the project owner's PC (probe-first)."""
+    still await a live probe on Maintainer' PC (probe-first)."""
     if condition not in I2C_TRIGGER_CONDITIONS:
         raise ValueError("unknown I2C trigger condition %r (manual "
                          "p.1638: %s)" % (condition,
                                            "|".join(
                                                I2C_TRIGGER_CONDITIONS)))
-    return [
-        "TRIGger:A:TYPe BUS",
-        "TRIGger:A:BUS:SOUrce %s" % bus,
-        "TRIGger:A:BUS:%s:I2C:CONDition %s" % (bus, condition),
+    # MDO3 condition enum spells DATA, not DATa (manual
+    # p.750), and carries ADDRess:TYPe (only USER supported,
+    # pp.748-749) -- set it explicitly on the MDO path.
+    cond = condition
+    cmds = ["TRIGger:A:TYPe BUS",
+            "TRIGger:A:BUS:SOUrce %s" % bus]
+    if _is_mdo3(model):
+        if cond == "DATa":
+            cond = "DATA"
+        cmds.append(
+            "TRIGger:A:BUS:%s:I2C:ADDRess:TYPe USER" % bus)
+    cmds += [
+        "TRIGger:A:BUS:%s:I2C:CONDition %s" % (bus, cond),
         "TRIGger:A:MODe NORMal",
     ]
+    return cmds
 
 
-def cmd_setup_start_trigger(bus="B1"):
-    return cmd_setup_i2c_condition_trigger("STARt", bus=bus)
+def cmd_setup_start_trigger(bus="B1", model="MSO46B"):
+    return cmd_setup_i2c_condition_trigger("STARt", bus=bus,
+                                           model=model)
 
 
 def cmd_setup_i2c_trigger(bus="B1", address7=None, data=None,
-                          direction="NOCARE", address10=None):
+                          direction="NOCARE", address10=None,
+                          model="MSO46B", address_pattern=None):
     """Address/Data Bus trigger. address7 is the 7-BIT address itself
     (e.g. 0x50), NOT the address byte with the R/W bit (0xA0).
     data: list of byte values, or None for address-only trigger.
@@ -296,7 +441,21 @@ def cmd_setup_i2c_trigger(bus="B1", address7=None, data=None,
     if address7 is not None and address10 is not None:
         raise ValueError("address7 and address10 are mutually "
                          "exclusive")
-    if address7 is None and address10 is None and data is None:
+    # v37.10 wildcard address (demo guide p.5: hex 1X triggers
+    # 0x10-0x1F): address_pattern is the binary 0/1/X mask
+    # string written verbatim to ADDRess:VALue (manual p.1638
+    # alphabet), 7 chars = ADDR7, 10 chars = ADDR10.
+    if address_pattern is not None:
+        if address7 is not None or address10 is not None:
+            raise ValueError("address_pattern is mutually "
+                             "exclusive with address7/address10")
+        if len(address_pattern) not in (7, 10) or any(
+                c not in "01X" for c in address_pattern):
+            raise ValueError(
+                "address_pattern must be 7 or 10 chars of 0/1/X, "
+                "got %r" % (address_pattern,))
+    if address7 is None and address10 is None \
+            and address_pattern is None and data is None:
         raise ValueError("Address/Data trigger needs an address, data, "
                          "or both — use START/EDGE fallback otherwise")
     if address7 is not None and not 0 <= address7 <= 0x7F:
@@ -318,13 +477,22 @@ def cmd_setup_i2c_trigger(bus="B1", address7=None, data=None,
         "TRIGger:A:TYPe BUS",
         "TRIGger:A:BUS:SOUrce %s" % bus,
     ]
-    has_addr = address7 is not None or address10 is not None
+    if _is_mdo3(model):
+        # ADDRess:TYPe USER is the only supported type
+        # (manual pp.748-749); write it explicitly.
+        cmds.append(
+            "TRIGger:A:BUS:%s:I2C:ADDRess:TYPe USER" % bus)
+    has_addr = (address7 is not None or address10 is not None
+                or address_pattern is not None)
     if has_addr and data is not None:
         cmds.append("TRIGger:A:BUS:%s:I2C:CONDition ADDRANDDATA" % bus)
     elif has_addr:
         cmds.append("TRIGger:A:BUS:%s:I2C:CONDition ADDRess" % bus)
     else:
-        cmds.append("TRIGger:A:BUS:%s:I2C:CONDition DATa" % bus)
+        # MDO3 enum: DATA (manual p.750); MSO: DATa.
+        cond = "DATA" if _is_mdo3(model) else "DATa"
+        cmds.append("TRIGger:A:BUS:%s:I2C:CONDition %s"
+                    % (bus, cond))
     if address7 is not None:
         cmds += [
             "TRIGger:A:BUS:%s:I2C:ADDRess:MODe ADDR7" % bus,
@@ -336,6 +504,14 @@ def cmd_setup_i2c_trigger(bus="B1", address7=None, data=None,
             "TRIGger:A:BUS:%s:I2C:ADDRess:MODe ADDR10" % bus,
             'TRIGger:A:BUS:%s:I2C:ADDRess:VALue "%s"'
             % (bus, format(address10, "010b")),
+        ]
+    if address_pattern is not None:
+        cmds += [
+            "TRIGger:A:BUS:%s:I2C:ADDRess:MODe %s"
+            % (bus, "ADDR7" if len(address_pattern) == 7
+               else "ADDR10"),
+            'TRIGger:A:BUS:%s:I2C:ADDRess:VALue "%s"'
+            % (bus, address_pattern),
         ]
     if data is not None:
         cmds += [
@@ -410,7 +586,7 @@ def cmd_autoset_execute():
     REVERSAL (run-report §21): the flow previously never used
     autoset ("全程式無 AUTOSet", run-report §13.2 — scales are set
     explicitly by steps 3/4 because autoset would disturb the
-    measurement conditions). the project owner 2026-12-11 overruled this: S1
+    measurement conditions). Maintainer 2026-12-11 overruled this: S1
     now runs Autoset after the trigger setup (his sequence step 9),
     because it also establishes a sane trigger level — the gap
     that left step 8 with a residual 2.32 V level. The flow then
@@ -423,13 +599,18 @@ def cmd_autoset_execute():
     return "AUTOSet EXECute"
 
 
-def cmd_bus_threshold_query(bus="B1", line="CLOCk"):
+def cmd_bus_threshold_query(bus="B1", line="CLOCk",
+                            model="MSO46B"):
     """BUS:<bus>:I2C:<CLOCk|DATa>:THReshold? — read back the bus
     decode threshold for one line (the level the Bus trigger uses;
     step 6 sets both to decode_threshold(vdd), 2.5 V at VDD 5 V).
     Read after Autoset to prove autoset did not move the trigger
     threshold. Query forms follow the setup writes in
-    cmd_setup_i2c_decode."""
+    cmd_setup_i2c_decode. MDO3: BUS:THReshold:CH<x>? (manual
+    p.206); the flow fixes CLOCk=CH1 / DATa=CH2."""
+    if _is_mdo3(model):
+        ch = 1 if line == "CLOCk" else 2
+        return "BUS:THReshold:CH%d?" % ch
     return "BUS:%s:I2C:%s:THReshold?" % (bus, line)
 
 
@@ -444,18 +625,6 @@ def cmd_trigger_bus_condition_query(bus="B1"):
     trigger condition (S1: ADDRANDDATA for address 0x50 + data
     0x17). Probe readback."""
     return "TRIGger:A:BUS:%s:I2C:CONDition?" % bus
-
-
-def cmd_trigger_bus_address_query(bus="B1"):
-    """TRIGger:A:BUS:<bus>:I2C:ADDRess:VALue? — read back the
-    trigger address (S1: "50"). Probe readback."""
-    return "TRIGger:A:BUS:%s:I2C:ADDRess:VALue?" % bus
-
-
-def cmd_trigger_bus_data_query(bus="B1"):
-    """TRIGger:A:BUS:<bus>:I2C:DATa:VALue? — read back the trigger
-    data (S1: "17"). Probe readback."""
-    return "TRIGger:A:BUS:%s:I2C:DATa:VALue?" % bus
 
 
 # ------------------------------------------------------------------
@@ -530,7 +699,49 @@ def _parse_bare_wfmoutpre(tokens, reply):
     the manual's own examples disagree (p.1748 shows neither,
     Appendix D shows PT_ORDER but not ASC_FMT, the live MSO46B
     FW v2.28.19 shows both), so a fixed index map would be wrong
-    for at least one of them. The trailing DOMAIN/WFMTYPE/
+    for at least one of them.
+
+    Abbreviated enum values (v30, MSO24 live 2026-12-23, FW
+    v2.30.14-release.140, HEADer 0): the 2 Series returns the
+    SAME 25-token order as the MSO46B but with VERBose-OFF
+    minimum-length keywords (2 Series MSO Programmer Manual
+    077177608: VERBose p.2-706 "OFF returns minimum-length
+    keywords"; ENCdg syntax {ASCii|BINary} p.2-716, ASC_Fmt
+    INTEGER/FP p.2-712, PT_ORder LINEAR/ROW p.2-719, Appendix D
+    pp.D-1..D-2 field order BYT_NR..YZERO): BIN for BINARY,
+    INT for INTEGER (ASC_FMT), LIN for LINEAR (PT_ORDER), VEC
+    for VECTOR (trailing display style, ignored). The MSO2
+    manual's Appendix D example omits ASC_FMT and the trailing
+    DOMAIN..display-style fields, but the live firmware sends
+    both, exactly as 4-5-6 firmware does — so INT/LIN are
+    accepted as the ASC_FMT/PT_ORDER markers alongside the
+    full-length INTEGER/LINEAR. Values are stored as returned
+    (ENCDG "BIN" stays "BIN"; wfm_isf.py relies on that).
+
+    MDO3 form (v33, MDO34 live 2026-12-23, HEADer 0): the
+    3 Series MDO manual (077149806) Appendix D pp.D-1..D-3
+    field order is BYT_NR; BIT_NR; ENCDG; BN_FMT; BYT_OR;
+    WFID; NR_PT; PT_FMT; PT_ORDER; XUNIT; XINCR; XZERO;
+    PT_OFF; YUNIT; YMULT; YOFF; YZERO -- NO ASC_FMT field
+    (the parser's optional-ASC_FMT detection already covers
+    its absence) and PT_ORDER "always LINear" (p.D-2;
+    WFMOutpre:PT_ORder? p.2-857). VERBose OFF returns
+    minimum-length keywords (p.2-826): ENCDG BINary -> "BIN"
+    (example p.2-855), DOMain TIMe -> "TIM" (syntax p.2-854).
+    The live MDO34 reply was
+    '2;16;BIN;RI;LSB;"Ch1, DC coupling, 5.000V/div,
+    40.00us/div, 1000000 points, Sample mode";1000000;Y;
+    LINEA;"s";400.0000E-12;-200.0000E-6;0;"V";781.2500E-6;
+    12.8000E+3;0.0E+0;TIM;ANALOG;0.0E+0;0.0E+0'
+    i.e. PT_ORDER abbreviated "LINEA" (not the MSO2 "LIN")
+    and a trailing DOMAIN/WFMTYPE pair (TIM/ANALOG) plus two
+    numeric fields after YZERO, which the trailing-field
+    handling below records/ignores as on the MSO families.
+    "LINEA" is accepted ONLY in the PT_ORDER slot, on the
+    evidence of that live reply + the manual's always-linear
+    rule; any other unknown token there still fails loudly
+    (guard below), never skipped/guessed.
+    The trailing DOMAIN/WFMTYPE/
     CENTERFREQUENCY/SPAN/REFLEVEL/NR_FR/display-style fields are
     recorded when present and otherwise ignored — conversion needs
     only the 12 required fields. BYT_OR is validated (LSB/MSB)
@@ -551,7 +762,8 @@ def _parse_bare_wfmoutpre(tokens, reply):
     out["BIT_NR"] = take("BIT_NR")
     out["ENCDG"] = take("ENCDG")
     out["BN_FMT"] = take("BN_FMT")
-    if pos[0] < len(tokens) and tokens[pos[0]] in ("INTEGER", "FP"):
+    if pos[0] < len(tokens) and tokens[pos[0]] in (
+            "INTEGER", "INT", "FP"):
         out["ASC_FMT"] = take("ASC_FMT")
     out["BYT_OR"] = take("BYT_OR")
     if out["BYT_OR"] not in ("LSB", "MSB"):
@@ -562,8 +774,29 @@ def _parse_bare_wfmoutpre(tokens, reply):
     out["WFID"] = take("WFID")
     out["NR_PT"] = take("NR_PT")
     out["PT_FMT"] = take("PT_FMT")
-    if pos[0] < len(tokens) and tokens[pos[0]] in ("LINEAR", "ROW"):
+    if pos[0] < len(tokens) and tokens[pos[0]] in (
+            "LINEAR", "LIN", "LINEA", "ROW"):
         out["PT_ORDER"] = take("PT_ORDER")
+    elif pos[0] + 1 < len(tokens):
+        # PT_ORDER absent means XUNIT sits here and XINCR (a
+        # number) follows it. Anything else is an unknown
+        # PT_ORDER value shifting every later field — name it
+        # (Verifier L4) instead of dying later on float(XUNIT).
+        # Still loud, never guessed/skipped.
+        def _is_number(token):
+            try:
+                float(token)
+            except ValueError:
+                return False
+            return True
+        if (_is_number(tokens[pos[0]])
+                or not _is_number(tokens[pos[0] + 1])):
+            raise ValueError(
+                "WFMOutpre? bare reply has unexpected PT_ORDER "
+                "%r (expected LINEAR/LIN/LINEA/ROW, or XUNIT "
+                "followed "
+                "by numeric XINCR — field order mismatch?): %r"
+                % (tokens[pos[0]], reply))
     out["XUNIT"] = take("XUNIT")
     out["XINCR"] = take("XINCR")
     out["XZERO"] = take("XZERO")
@@ -589,7 +822,8 @@ def parse_wfmoutpre(reply):
       file header — same vocabulary, see wfm_isf.py);
     * bare positional — \"2;16;BINARY;RI;INTEGER;LSB;...\" (HEADer 0,
       the flow's step-0 setting; live MSO46B FW v2.28.19 returns 25
-      tokens, run-report §23).
+      tokens, run-report §23; live MSO24 FW v2.30.14 returns the
+      same 25 tokens with abbreviated enums BIN/INT/LIN/VEC, v30).
 
     Returns a dict with the numeric fields needed for conversion:
     BYT_NR, BIT_NR, ENCDG, BN_FMT, BYT_OR, NR_PT, XINCR, XZERO, PT_OFF,
@@ -656,9 +890,20 @@ def build_time_axis(preamble):
 # Step 9: decode event table (manual pp.621-625, 1167)
 # ------------------------------------------------------------------
 def cmd_save_event_table(bus="B1", filename="TEK000.CSV", model="MSO46B"):
-    if model == "MDO3":
-        return ['SAVe:EVENTtable:BUS1 "%s"' % filename]
+    # MDO3: SAVe:EVENTtable:{BUS<x>|B<x>} (manual p.574).
+    if _is_mdo3(model):
+        return ['SAVe:EVENTtable:%s "%s"'
+                % (bus.replace("B", "BUS", 1), filename)]
     return ['SAVe:EVENTtable:BUS "%s"' % filename]
+
+
+def cmd_save_image_setup(model="MSO46B"):
+    """Writes needed before SAVe:IMAGe. MDO3 does not take
+    the format from the extension: SAVe:IMAGe:FILEFormat
+    {PNG|BMP|TIFf} must be set (manual p.575). MSO: none."""
+    if _is_mdo3(model):
+        return ["SAVe:IMAGe:FILEFormat PNG"]
+    return []
 
 
 def cmd_read_file(filename):
@@ -728,24 +973,3 @@ def cmd_delete_file(filename):
     the temporary image after it has been read back to the PC
     (5 Series HardCopy example pattern)."""
     return 'FILESystem:DELEte "%s"' % filename
-
-
-# ------------------------------------------------------------------
-# High Speed Interface (TekHSI fetch path, manual pp.662-663)
-# ------------------------------------------------------------------
-def cmd_hsi_enable():
-    """HSInterface:STATe 1 — enable the high-speed interface server
-    on the scope so a TekHSI gRPC client can connect. Default port
-    is 5000 (HSInterface:PORT); encryption is ON by default
-    (HSInterface:ENCryption:ENABled 1) — do not disable it to force
-    plaintext; TekHSI negotiates TLS with a trust-on-first-use
-    credential store instead."""
-    return "HSInterface:STATe 1"
-
-
-def cmd_hsi_status():
-    return "HSInterface:STATe?"
-
-
-def cmd_hsi_port():
-    return "HSInterface:PORT?"

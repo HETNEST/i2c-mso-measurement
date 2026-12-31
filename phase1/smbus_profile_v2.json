@@ -1,0 +1,1335 @@
+{
+ "schema_version": 2,
+ "registry_status": "smbus_v37_3_2026-12-29",
+ "protocol": {
+  "id": "smbus",
+  "label": "SMBus"
+ },
+ "standard": {
+  "name": "SMBus Specification",
+  "version": "3.3.1",
+  "date": "2024-10-20",
+  "source": "Table 2 (pp.18-19) AC limits, common to Low/High Power (section 4.2); Table 3 (p.24) Low Power DC; Table 4 (p.25) High Power DC; sections 4.2.2-4.2.4 timeout and clock extension; legacy VIH 2.1 V per SMBus 2.0 Tables 2/3 (pp.14/16), not in 3.3.1",
+  "excluded_items": [
+   {
+    "id": "tPOR",
+    "reason": "power-on reset requirement (Table 2, max 500 ms); not measurable from a bus waveform capture"
+   },
+   {
+    "id": "tSPIKE",
+    "reason": "spike suppression (Table 2, 0-50 ns at the 400 kHz and 1 MHz classes); a receiver noise-suppression capability, not a waveform timing interval judged from a capture, so it is explicitly not a measured item"
+   },
+   {
+    "id": "tVD;DAT"
+   },
+   {
+    "id": "tVD;ACK"
+   }
+  ]
+ },
+ "signals": [
+  {
+   "role": "SDA",
+   "default_channel": 2,
+   "lane_order": 1,
+   "lane_label": "SMBDAT"
+  },
+  {
+   "role": "SCL",
+   "default_channel": 1,
+   "lane_order": 2,
+   "lane_label": "SMBCLK"
+  }
+ ],
+ "thresholds": {
+  "mode": "absolute",
+  "low": {
+   "value_v": 0.8,
+   "label": "VIL(max)"
+  },
+  "high": {
+   "value_v": 1.35,
+   "label": "VIH(min)"
+  },
+  "per_signal_overrides": {},
+  "legacy_high": {
+   "value_v": 2.1,
+   "label": "VIH(min) legacy (SMBus 2.0 and earlier)"
+  },
+  "edge_measurement": {
+   "rise_from": "VIL,MAX-0.15V",
+   "rise_to": "VIH,MIN+0.15V",
+   "fall_from": "VIH,MIN+0.15V",
+   "fall_to": "VIL,MAX-0.15V",
+   "source": "Table 2 Note 7 (p.20)"
+  },
+  "note": "Fixed thresholds, not ratio of VDD (Tables 3/4). Legacy devices (SMBus 2.0 and earlier) use VIH(min)=2.1 V; selected in settings, applied by overriding high.value_v at measure time."
+ },
+ "dc": {
+  "note": "DC classes (section 4.3): Low Power Table 3 (p.24) and High Power Table 4 (p.25) share the same VIH(min)=1.35 V / VIL(max)=0.8 V and the common Table 2 AC limits; the classes differ in VOL sink-current condition, leakage, pull-up current, hysteresis and capacitance. This tool judges AC timing from a waveform; DC items that need a forced current / leakage / capacitance setup are explicitly NOT measured.",
+  "measured_scope": "VIH/VIL are the fixed measurement thresholds. VOL/VOH levels visible on a capture are informational only (no IOL forcing), never a DC verdict.",
+  "low_power": {
+   "table": "Table 3 (p.24)",
+   "vdd_nominal_v": [
+    1.8,
+    5.0
+   ],
+   "vdd_operating_v": [
+    1.62,
+    5.5
+   ],
+   "vih_min_v": 1.35,
+   "vih_max": "VDD",
+   "vil_max_v": 0.8,
+   "vol_max_v": 0.4,
+   "vol_condition": "IOL = -350 uA",
+   "ileak_pin_ua": [
+    -5,
+    5
+   ],
+   "ipullup_ua": [
+    100,
+    350
+   ],
+   "not_measured": [
+    "VOL at IOL=-350 uA",
+    "ILEAK_PIN",
+    "IPULLUP",
+    "VDD operating range"
+   ]
+  },
+  "high_power": {
+   "table": "Table 4 (p.25)",
+   "vdd_nominal_v": [
+    1.8,
+    5.0
+   ],
+   "vdd_operating_v": [
+    1.62,
+    5.5
+   ],
+   "vih_min_v": 1.35,
+   "vih_max": "VDD",
+   "vil_max_v": 0.8,
+   "vhys_min_mv": 80,
+   "vol_max_v": 0.4,
+   "vol_condition_by_speed_class": {
+    "100k": "IOL = 4 mA",
+    "400k": "IOL = 6 mA",
+    "1M": "IOL = 20 mA"
+   },
+   "ileak_bus_ua": [
+    -200,
+    200
+   ],
+   "ileak_pin_ua": [
+    -10,
+    10
+   ],
+   "cbus_max_pf": {
+    "100k": null,
+    "400k": 400,
+    "1M": 400
+   },
+   "cpin_max_pf_recommended": {
+    "100k": null,
+    "400k": 10,
+    "1M": 10
+   },
+   "not_measured": [
+    "VOL at IOL by speed class",
+    "VHYS",
+    "ILEAK-BUS",
+    "ILEAK-PIN",
+    "CBUS",
+    "CPIN",
+    "VDD operating range"
+   ]
+  }
+ },
+ "judgment": {
+  "rule": "worst_single_instance_in_capture",
+  "margin": "only-min: value-min; only-max: max-value; both: min(value-min, max-value); blank side contributes nothing",
+  "pass_when": "margin >= 0",
+  "tie_break": "smaller measured value",
+  "blank_limit": "no limit on that side, displayed as —, ignored"
+ },
+ "modes": [
+  {
+   "id": "100k",
+   "label": "100 kHz class",
+   "runnable": true
+  },
+  {
+   "id": "400k",
+   "label": "400 kHz class",
+   "runnable": true
+  },
+  {
+   "id": "1M",
+   "label": "1 MHz class",
+   "runnable": true
+  }
+ ],
+ "acquisition_presets": [
+  {
+   "id": "timing_400us",
+   "label": "400 µs",
+   "status": "implemented",
+   "default": true,
+   "window_us": 400
+  },
+  {
+   "id": "timing_1ms",
+   "label": "1 ms",
+   "status": "implemented",
+   "default": false,
+   "window_us": 1000
+  },
+  {
+   "id": "timing_2ms",
+   "label": "2 ms",
+   "status": "implemented",
+   "default": false,
+   "window_us": 2000
+  },
+  {
+   "id": "long_window_50ms",
+   "label": "50 ms",
+   "status": "implemented",
+   "default": false,
+   "window_us": 50000
+  },
+  {
+   "id": "long_window_100ms",
+   "label": "100 ms",
+   "status": "implemented",
+   "default": false,
+   "window_us": 100000
+  }
+ ],
+ "items": [
+  {
+   "id": "fSMB",
+   "order": 1,
+   "parameter": "SMBus operating frequency",
+   "unit": "kHz",
+   "kind": "frequency_interval",
+   "group": null,
+   "limits": {
+    "100k": {
+     "min": 10,
+     "max": 100
+    },
+    "400k": {
+     "min": 10,
+     "max": 400
+    },
+    "1M": {
+     "min": 10,
+     "max": 1000
+    }
+   },
+   "anchors": [
+    {
+     "signal": "SCL",
+     "edge": "rising",
+     "threshold": "low",
+     "role": "start"
+    },
+    {
+     "signal": "SCL",
+     "edge": "rising",
+     "threshold": "low",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "smbus.fsmb_bit_clock_periodic",
+    "description": "Periods between consecutive bit-clock SCL rising edges within one message; idle (STOP to next START), STOP-setup and Sr-crossing intervals are not clock periods. fSMB,MIN=10 kHz applies to periodic clocking (Table 2 Note 1, section 5.3.3): an isolated non-periodic extended cycle is judged by tLOW:TEXT/tLOW:CEXT/tTIMEOUT, not by fSMB,MIN; consecutive extended cycles (periodic slow clocking) stay in the pool and fail below 10 kHz. No suspected-stretch heuristic exclusion is inherited from I2C.",
+    "exclusions": [
+     {
+      "id": "non_bit_clock_interval",
+      "description": "Idle/STOP-setup/Sr-crossing intervals are not clock periods."
+     },
+     {
+      "id": "non_periodic_extension",
+      "description": "Isolated extended cycle exempt from fSMB,MIN per Table 2 Note 1; retained in JSON and judged by stretch/timeout items. Known blind spot: a fixed per-byte extension pattern (e.g. one cycle in every byte stretched beyond 100 us, the rest nominal) makes every extended cycle isolated, so fSMB does not catch it; only the cumulative tLOW:TEXT/tLOW:CEXT/tTIMEOUT limits bound that pattern."
+     }
+    ],
+    "fragment_policy": "fragment instances before first START are not attributed to a message/byte",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": true,
+    "inheritance": "none_explicit_per_item"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取無可量測實例，未提供量測值",
+    "na_codes": []
+   },
+   "report_notes_generator": "smbus.fsmb_periodic",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core"
+    ],
+    "gui_row": "core"
+   }
+  },
+  {
+   "id": "tHD;STA",
+   "order": 2,
+   "parameter": "hold time (repeated) START condition",
+   "unit": "us",
+   "kind": "interval",
+   "group": null,
+   "limits": {
+    "100k": {
+     "min": 4.0,
+     "max": null
+    },
+    "400k": {
+     "min": 0.6,
+     "max": null
+    },
+    "1M": {
+     "min": 0.26,
+     "max": null
+    }
+   },
+   "anchors": [
+    {
+     "signal": "SDA",
+     "edge": "falling",
+     "threshold": "low",
+     "role": "start"
+    },
+    {
+     "signal": "SCL",
+     "edge": "falling",
+     "threshold": "high",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "smbus.thd_sta_all_starts",
+    "description": "One instance per START/Sr: SDA falling @VIL -> SCL falling @VIH (Figure 6).",
+    "exclusions": [],
+    "fragment_policy": "fragment instances before first START are not attributed to a message/byte",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": true,
+    "inheritance": "none_explicit_per_item"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取無可量測實例，未提供量測值",
+    "na_codes": []
+   },
+   "report_notes_generator": "none",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core"
+    ],
+    "gui_row": "core"
+   }
+  },
+  {
+   "id": "tLOW",
+   "order": 3,
+   "parameter": "clock low period",
+   "unit": "us",
+   "kind": "interval",
+   "group": null,
+   "limits": {
+    "100k": {
+     "min": 4.7,
+     "max": null
+    },
+    "400k": {
+     "min": 1.3,
+     "max": null
+    },
+    "1M": {
+     "min": 0.5,
+     "max": null
+    }
+   },
+   "anchors": [
+    {
+     "signal": "SCL",
+     "edge": "falling",
+     "threshold": "low",
+     "role": "start"
+    },
+    {
+     "signal": "SCL",
+     "edge": "rising",
+     "threshold": "low",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "smbus.tlow_all_lows",
+    "description": "All SCL LOW periods, falling @VIL -> rising @VIL. No exclusions; stretched lows are judged by tLOW:TEXT/tLOW:CEXT/tTIMEOUT, never excluded.",
+    "exclusions": [],
+    "fragment_policy": "fragment instances before first START are not attributed to a message/byte",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": true,
+    "inheritance": "none_explicit_per_item"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取無可量測實例，未提供量測值",
+    "na_codes": []
+   },
+   "report_notes_generator": "none",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core"
+    ],
+    "gui_row": "core"
+   }
+  },
+  {
+   "id": "tHIGH",
+   "order": 4,
+   "parameter": "clock high period",
+   "unit": "us",
+   "kind": "interval",
+   "group": null,
+   "limits": {
+    "100k": {
+     "min": 4.0,
+     "max": 50
+    },
+    "400k": {
+     "min": 0.6,
+     "max": 50
+    },
+    "1M": {
+     "min": 0.26,
+     "max": 50
+    }
+   },
+   "anchors": [
+    {
+     "signal": "SCL",
+     "edge": "rising",
+     "threshold": "high",
+     "role": "start"
+    },
+    {
+     "signal": "SCL",
+     "edge": "falling",
+     "threshold": "high",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "smbus.thigh_no_idle_span",
+    "description": "SCL HIGH periods rising @VIH -> falling @VIH, excluding intervals spanning STOP/START/Sr or idle. Max 50 us (Table 2, Note 4: longer high with data high is bus idle).",
+    "exclusions": [
+     {
+      "id": "idle_span",
+      "description": "HIGH interval containing STOP/START/Sr is idle, not a clock high period."
+     }
+    ],
+    "fragment_policy": "fragment instances before first START are not attributed to a message/byte",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": true,
+    "inheritance": "none_explicit_per_item"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取無可量測實例，未提供量測值",
+    "na_codes": []
+   },
+   "report_notes_generator": "none",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core"
+    ],
+    "gui_row": "core"
+   }
+  },
+  {
+   "id": "tSU;STA",
+   "order": 5,
+   "parameter": "repeated START condition setup time",
+   "unit": "us",
+   "kind": "interval",
+   "group": null,
+   "limits": {
+    "100k": {
+     "min": 4.7,
+     "max": null
+    },
+    "400k": {
+     "min": 0.6,
+     "max": null
+    },
+    "1M": {
+     "min": 0.26,
+     "max": null
+    }
+   },
+   "anchors": [
+    {
+     "signal": "SCL",
+     "edge": "rising",
+     "threshold": "high",
+     "role": "start"
+    },
+    {
+     "signal": "SDA",
+     "edge": "falling",
+     "threshold": "high",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "smbus.tsu_sta_sr_only",
+    "description": "One instance per Sr: SCL rising @VIH -> SDA falling @VIH.",
+    "exclusions": [],
+    "fragment_policy": "fragment instances before first START are not attributed to a message/byte",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": true,
+    "inheritance": "none_explicit_per_item"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取無可量測實例，未提供量測值",
+    "na_codes": []
+   },
+   "report_notes_generator": "none",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core"
+    ],
+    "gui_row": "core"
+   }
+  },
+  {
+   "id": "tHD;DAT",
+   "order": 6,
+   "parameter": "data hold time",
+   "unit": "ns",
+   "kind": "interval",
+   "group": null,
+   "limits": {
+    "100k": {
+     "min": 0,
+     "max": null
+    },
+    "400k": {
+     "min": 0,
+     "max": null
+    },
+    "1M": {
+     "min": 0,
+     "max": null
+    }
+   },
+   "anchors": [
+    {
+     "signal": "SCL",
+     "edge": "falling",
+     "threshold": "low",
+     "role": "start"
+    },
+    {
+     "signal": "SDA",
+     "edge": "either",
+     "threshold": "low",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "smbus.thd_dat_first_transition",
+    "description": "SCL falling @VIL -> first SDA transition @VIL. Min 0 ns (Table 2 unit is ns).",
+    "exclusions": [],
+    "fragment_policy": "fragment instances before first START are not attributed to a message/byte",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": true,
+    "inheritance": "none_explicit_per_item"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取無可量測實例，未提供量測值",
+    "na_codes": []
+   },
+   "report_notes_generator": "none",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core"
+    ],
+    "gui_row": "core"
+   }
+  },
+  {
+   "id": "tSU;DAT",
+   "order": 7,
+   "parameter": "data setup time",
+   "unit": "ns",
+   "kind": "interval",
+   "group": null,
+   "limits": {
+    "100k": {
+     "min": 250,
+     "max": null
+    },
+    "400k": {
+     "min": 100,
+     "max": null
+    },
+    "1M": {
+     "min": 50,
+     "max": null
+    }
+   },
+   "anchors": [
+    {
+     "signal": "SDA",
+     "edge": "either",
+     "threshold": "low",
+     "role": "start"
+    },
+    {
+     "signal": "SCL",
+     "edge": "rising",
+     "threshold": "low",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "smbus.tsu_dat_all_transitions",
+    "description": "Every SDA transition while SCL is LOW: SDA @VIL -> SCL rising @VIL.",
+    "exclusions": [],
+    "fragment_policy": "fragment instances before first START are not attributed to a message/byte",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": true,
+    "inheritance": "none_explicit_per_item"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取無可量測實例，未提供量測值",
+    "na_codes": []
+   },
+   "report_notes_generator": "none",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core"
+    ],
+    "gui_row": "core"
+   }
+  },
+  {
+   "id": "tr",
+   "order": 8,
+   "parameter": "rise time of both SDA and SCL signals",
+   "unit": "ns",
+   "kind": "edge_interval",
+   "group": {
+    "id": "tr",
+    "children_per_line": [
+     "SCL",
+     "SDA"
+    ],
+    "gui_default": "collapsed",
+    "child_parameter_template": "rise time of {line} signal"
+   },
+   "limits": {
+    "100k": {
+     "min": null,
+     "max": 1000
+    },
+    "400k": {
+     "min": null,
+     "max": 300
+    },
+    "1M": {
+     "min": null,
+     "max": 120
+    }
+   },
+   "anchors": [
+    {
+     "signal": "per_line",
+     "edge": "rising",
+     "threshold": "low",
+     "role": "start"
+    },
+    {
+     "signal": "per_line",
+     "edge": "rising",
+     "threshold": "high",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "smbus.tr_both_lines_union",
+    "description": "Rising edges measured (VIL,MAX-0.15 V) -> (VIH,MIN+0.15 V) per Table 2 Note 7, both lines union, worst single instance. No minimum.",
+    "exclusions": [],
+    "fragment_policy": "fragment instances before first START are not attributed to a message/byte",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": true,
+    "inheritance": "none_explicit_per_item"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取無可量測實例，未提供量測值",
+    "na_codes": []
+   },
+   "report_notes_generator": "none",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core",
+     "per_line_children"
+    ],
+    "gui_row": "core_with_nested_children"
+   }
+  },
+  {
+   "id": "tf",
+   "order": 9,
+   "parameter": "fall time of both SDA and SCL signals",
+   "unit": "ns",
+   "kind": "edge_interval",
+   "group": {
+    "id": "tf",
+    "children_per_line": [
+     "SCL",
+     "SDA"
+    ],
+    "gui_default": "collapsed",
+    "child_parameter_template": "fall time of {line} signal"
+   },
+   "limits": {
+    "100k": {
+     "min": null,
+     "max": 300
+    },
+    "400k": {
+     "min": null,
+     "max": 300
+    },
+    "1M": {
+     "min": null,
+     "max": 120
+    }
+   },
+   "anchors": [
+    {
+     "signal": "per_line",
+     "edge": "falling",
+     "threshold": "high",
+     "role": "start"
+    },
+    {
+     "signal": "per_line",
+     "edge": "falling",
+     "threshold": "low",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "smbus.tf_both_lines_union",
+    "description": "Falling edges measured (VIH,MIN+0.15 V) -> (VIL,MAX-0.15 V) per Table 2 Note 7, both lines union, worst single instance. No minimum (unlike I2C tf formula minimum).",
+    "exclusions": [],
+    "fragment_policy": "fragment instances before first START are not attributed to a message/byte",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": true,
+    "inheritance": "none_explicit_per_item"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取無可量測實例，未提供量測值",
+    "na_codes": []
+   },
+   "report_notes_generator": "none",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core",
+     "per_line_children"
+    ],
+    "gui_row": "core_with_nested_children"
+   }
+  },
+  {
+   "id": "tSU;STO",
+   "order": 10,
+   "parameter": "STOP condition setup time",
+   "unit": "us",
+   "kind": "interval",
+   "group": null,
+   "limits": {
+    "100k": {
+     "min": 4.0,
+     "max": null
+    },
+    "400k": {
+     "min": 0.6,
+     "max": null
+    },
+    "1M": {
+     "min": 0.26,
+     "max": null
+    }
+   },
+   "anchors": [
+    {
+     "signal": "SCL",
+     "edge": "rising",
+     "threshold": "high",
+     "role": "start"
+    },
+    {
+     "signal": "SDA",
+     "edge": "rising",
+     "threshold": "low",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "smbus.tsu_sto_all_stops",
+    "description": "One instance per STOP: SCL rising @VIH -> SDA rising @VIL.",
+    "exclusions": [],
+    "fragment_policy": "fragment instances before first START are not attributed to a message/byte",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": true,
+    "inheritance": "none_explicit_per_item"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取無可量測實例，未提供量測值",
+    "na_codes": []
+   },
+   "report_notes_generator": "none",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core"
+    ],
+    "gui_row": "core"
+   }
+  },
+  {
+   "id": "tBUF",
+   "order": 11,
+   "parameter": "bus free time between STOP and START condition",
+   "unit": "us",
+   "kind": "interval",
+   "group": null,
+   "limits": {
+    "100k": {
+     "min": 4.7,
+     "max": null
+    },
+    "400k": {
+     "min": 1.3,
+     "max": null
+    },
+    "1M": {
+     "min": 0.5,
+     "max": null
+    }
+   },
+   "anchors": [
+    {
+     "signal": "SDA",
+     "edge": "rising",
+     "threshold": "high",
+     "role": "start"
+    },
+    {
+     "signal": "SDA",
+     "edge": "falling",
+     "threshold": "high",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "smbus.tbuf_stop_to_next_start",
+    "description": "SDA rising @VIH (STOP complete) -> next SDA falling @VIH (next START begins). No STOP->next START -> n/a with prompt.",
+    "exclusions": [],
+    "fragment_policy": "fragment instances before first START are not attributed to a message/byte",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": true,
+    "inheritance": "none_explicit_per_item"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取未包含 STOP → 下一個 START，無法量測 tBUF，請延長擷取時間或擷取含兩次交易的波形後重新量測",
+    "na_codes": []
+   },
+   "report_notes_generator": "smbus.tbuf_na_prompt",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core"
+    ],
+    "gui_row": "core"
+   }
+  },
+  {
+   "id": "tLOW:TEXT",
+   "order": 12,
+   "parameter": "cumulative clock low extend time (target, per message)",
+   "unit": "ms",
+   "kind": "transaction_aggregate",
+   "group": null,
+   "limits": {
+    "100k": {
+     "min": null,
+     "max": 25
+    },
+    "400k": {
+     "min": null,
+     "max": 25
+    },
+    "1M": {
+     "min": null,
+     "max": 25
+    }
+   },
+   "anchors": [
+    {
+     "signal": "SDA",
+     "edge": "falling",
+     "threshold": "low",
+     "role": "start"
+    },
+    {
+     "signal": "SDA",
+     "edge": "rising",
+     "threshold": "high",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "smbus.tlow_text_message_cumulative",
+    "description": "Per message (initial START to STOP; repeated START does not reset the window, an inference from Table 2 Note 5 'one message from the initial START to the STOP' and section 6.5 'second part of the message' -- no explicit spec sentence; per-Sr-segment values are reference only): dual values, raw combined clock-low total (combined_ext_ms) and extension estimate ext_est_ms = sum of max(0, tLOW - tLOW,MIN) over the window's cycles, both biased high because the spec does not define the extension baseline formula. Grading (v37.15, smbus_stretch): estimate below 25 ms by more than the critical band (per-byte tLOW,MIN cumulative amount, n_cycles * tLOW,MIN) is PASS (combined under the limit proves neither device exceeded it); estimate inside the band is INDETERMINATE; estimate over the limit beyond the band is INDETERMINATE / unattributed unless the user declared the attribution premise (full-speed controller + this target its sole target), in which case the target FAILs. An incomplete message (no STOP) already over the limit keeps its graded verdict, otherwise it is NA with a long-window prompt even when complete messages pass.",
+    "exclusions": [
+     {
+      "id": "incomplete_message",
+      "description": "Message without STOP whose extension estimate has not exceeded the limit is inconclusive (NA), retained in JSON, and downgrades the item to NA (never Pass on complete messages alone); already over the limit it keeps its graded INDETERMINATE/FAIL verdict."
+     }
+    ],
+    "fragment_policy": "fragment instances before first START are not attributed to a message/byte",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": true,
+    "inheritance": "none_explicit_per_item"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取無可量測實例，未提供量測值",
+    "na_codes": []
+   },
+   "report_notes_generator": "smbus.stretch_attribution",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core"
+    ],
+    "gui_row": "core"
+   }
+  },
+  {
+   "id": "tLOW:CEXT",
+   "order": 13,
+   "parameter": "cumulative clock low extend time (controller, per byte)",
+   "unit": "ms",
+   "kind": "transaction_aggregate",
+   "group": null,
+   "limits": {
+    "100k": {
+     "min": null,
+     "max": 10
+    },
+    "400k": {
+     "min": null,
+     "max": 10
+    },
+    "1M": {
+     "min": null,
+     "max": 10
+    }
+   },
+   "anchors": [
+    {
+     "signal": "SCL",
+     "edge": "falling",
+     "threshold": "low",
+     "role": "start"
+    },
+    {
+     "signal": "SCL",
+     "edge": "rising",
+     "threshold": "low",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "smbus.tlow_cext_byte_cumulative",
+    "description": "Per byte segment (START-to-ACK, ACK-to-ACK, ACK-to-STOP; Table 2 Note 6 / section 4.2.3): dual values, raw combined clock-low total (combined_ext_ms) and extension estimate ext_est_ms = sum of max(0, tLOW - tLOW,MIN), both biased high (spec defines no extension baseline formula). Grading (v37.15, smbus_stretch): estimate below 10 ms by more than the critical band (per-byte tLOW,MIN cumulative amount, n_cycles * tLOW,MIN) is PASS; inside the band INDETERMINATE; over the limit beyond the band INDETERMINATE / unattributed -- a target stretching one byte by 10-25 ms is legal and must not fail the controller -- unless the user declared the attribution premise (full-speed target, sole target), in which case the controller FAILs. An incomplete byte segment already over the limit keeps its graded verdict, otherwise NA with a long-window prompt.",
+    "exclusions": [
+     {
+      "id": "incomplete_byte",
+      "description": "Byte segment cut by capture end, estimate not yet over the limit: inconclusive (NA), retained in JSON, downgrades the item to NA (never Pass on complete segments alone); already over the limit it keeps its graded INDETERMINATE/FAIL verdict."
+     }
+    ],
+    "fragment_policy": "fragment instances before first START are not attributed to a message/byte",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": true,
+    "inheritance": "none_explicit_per_item"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取無可量測實例，未提供量測值",
+    "na_codes": []
+   },
+   "report_notes_generator": "smbus.stretch_attribution",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core"
+    ],
+    "gui_row": "core"
+   }
+  },
+  {
+   "id": "tTIMEOUT",
+   "order": 14,
+   "parameter": "detect clock low timeout (single clock low)",
+   "unit": "ms",
+   "kind": "timeout",
+   "group": null,
+   "limits": {
+    "100k": {
+     "min": null,
+     "max": 25
+    },
+    "400k": {
+     "min": null,
+     "max": 25
+    },
+    "1M": {
+     "min": null,
+     "max": 25
+    }
+   },
+   "anchors": [
+    {
+     "signal": "SCL",
+     "edge": "falling",
+     "threshold": "low",
+     "role": "start"
+    },
+    {
+     "signal": "SCL",
+     "edge": "rising",
+     "threshold": "low",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "smbus.ttimeout_single_low",
+    "description": "Longest single SCL LOW period inside a message vs tTIMEOUT,MIN=25 ms (Table 2, section 4.2.2): a clock held low longer than 25 ms is a bus-level TIMEOUT_EVENT (overall FAIL, not attributed to a device); over 35 ms (tTIMEOUT,MAX, the reset-ready deadline, not an allowed low) every device should already have reset. Idle lows outside a message are not instances. A low still ongoing at capture end already over 25 ms is a proven timeout event, otherwise NA with a long-window prompt. A fragment capture with no START seen cannot attribute a long low to a message, so it is not judged (NA).",
+    "exclusions": [
+     {
+      "id": "idle_low",
+      "description": "SCL low outside an open message is not a timeout instance."
+     },
+     {
+      "id": "ongoing_low",
+      "description": "Low ongoing at capture end and not yet over limit: inconclusive, retained in JSON, and downgrades the item to n/a (never Pass on complete lows alone)."
+     }
+    ],
+    "fragment_policy": "fragment instances before first START are not attributed to a message/byte",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": true,
+    "inheritance": "none_explicit_per_item"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取無可量測實例，未提供量測值",
+    "na_codes": []
+   },
+   "report_notes_generator": "smbus.stretch_attribution",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core"
+    ],
+    "gui_row": "core"
+   },
+   "display_limits": {
+    "min": 25,
+    "max": 35,
+    "note": "Table 2 specifies tTIMEOUT 25 ms min / 35 ms max: 25 ms (tTIMEOUT,MIN) is when devices may abort/reset, 35 ms (tTIMEOUT,MAX) is the reset-ready deadline. Judgement: a single clock low over 25 ms is a bus-level timeout event (overall FAIL, unattributed); the display shows the spec 25-35 ms range, the judge limit stays max 25 ms."
+   }
+  }
+ ],
+ "trigger": {
+  "blank_field_rule": "A blank Address/Data field is not written into the trigger; both blank -> START; Address+Data with one blank downgrades to the filled side.",
+  "conditions": [
+   {
+    "id": "STARt",
+    "label": "開始條件 START",
+    "fields": []
+   },
+   {
+    "id": "STOP",
+    "label": "停止條件 STOP",
+    "fields": []
+   },
+   {
+    "id": "REPEATstart",
+    "label": "Repeated START (Sr)",
+    "fields": []
+   },
+   {
+    "id": "ACKMISS",
+    "label": "遺失確認 Missing ACK",
+    "fields": []
+   },
+   {
+    "id": "ADDRess",
+    "label": "位址 Address",
+    "fields": [
+     "address"
+    ]
+   },
+   {
+    "id": "DATa",
+    "label": "資料 Data",
+    "fields": [
+     "data"
+    ]
+   },
+   {
+    "id": "ADDRANDDATA",
+    "label": "位址＋資料 Address+Data",
+    "fields": [
+     "address",
+     "data"
+    ]
+   }
+  ],
+  "fields": [
+   {
+    "id": "address",
+    "label": "Address",
+    "format": "hex",
+    "range": "00-3FF (00-7F 7-bit, 080-3FF 10-bit)"
+   },
+   {
+    "id": "data",
+    "label": "Data",
+    "format": "hex_bytes",
+    "range": "00-FF per byte"
+   }
+  ]
+ },
+ "decode": {
+  "columns": [
+   {
+    "id": "packet_id",
+    "label": "Packet",
+    "type": "int"
+   },
+   {
+    "id": "index",
+    "label": "Index",
+    "type": "int"
+   },
+   {
+    "id": "segment_index",
+    "label": "Segment",
+    "type": "int"
+   },
+   {
+    "id": "t_start_us",
+    "label": "Start (µs)",
+    "type": "float_or_none"
+   },
+   {
+    "id": "t_stop_us",
+    "label": "Stop (µs)",
+    "type": "float_or_none"
+   },
+   {
+    "id": "address_7bit",
+    "label": "Address (7-bit)",
+    "type": "int_or_none"
+   },
+   {
+    "id": "address",
+    "label": "Address",
+    "type": "int_or_none"
+   },
+   {
+    "id": "address_bits",
+    "label": "Address bits",
+    "type": "int_or_none"
+   },
+   {
+    "id": "address_hex",
+    "label": "Address hex",
+    "type": "string"
+   },
+   {
+    "id": "address_byte",
+    "label": "Address byte",
+    "type": "string_or_none"
+   },
+   {
+    "id": "rw",
+    "label": "R/W",
+    "type": "string"
+   },
+   {
+    "id": "data_hex",
+    "label": "Data",
+    "type": "string"
+   },
+   {
+    "id": "ack_flags",
+    "label": "ACK/NACK",
+    "type": "string"
+   },
+   {
+    "id": "error",
+    "label": "Error",
+    "type": "string_or_empty"
+   },
+   {
+    "id": "n_bytes",
+    "label": "Bytes",
+    "type": "int"
+   },
+   {
+    "id": "complete",
+    "label": "Complete",
+    "type": "bool"
+   },
+   {
+    "id": "segments",
+    "label": "Segments",
+    "type": "string_or_empty"
+   },
+   {
+    "id": "scope_cross_check",
+    "label": "Scope cross-check",
+    "type": "string"
+   },
+   {
+    "id": "fail_items",
+    "label": "Fail items",
+    "type": "list_pipe"
+   },
+   {
+    "id": "worst_items",
+    "label": "Worst items",
+    "type": "list_pipe"
+   },
+   {
+    "id": "search_text",
+    "label": "Search text",
+    "type": "string",
+    "presentation": "internal"
+   }
+  ],
+  "filters": [
+   {
+    "id": "only_fail_related",
+    "column": "fail_items",
+    "match": "nonempty"
+   },
+   {
+    "id": "only_nack",
+    "column": "ack_flags",
+    "match": "token",
+    "value": "NACK"
+   },
+   {
+    "id": "address",
+    "column": "address_7bit",
+    "match": "equals"
+   }
+  ],
+  "search": "token AND full-text over declared columns (platform engine); token semantics are protocol-pack code"
+ },
+ "capability": {
+  "required_option_family": "I2C trigger/decode borrowed for capture; SMBus electrical judgment in software, no SRSMBUS licence required",
+  "attribution_status": "smbus_decode_via_i2c_bus_trigger_not_srsmbus"
+ },
+ "presentation": {
+  "result_csv_rows": 14,
+  "html_result_rows": 18,
+  "lane_order": [
+   "SDA",
+   "SCL"
+  ],
+  "decode_band_position": "below_lanes",
+  "exclusion_notes_empty": "本次無排除項目。",
+  "exclusion_notes_footer": "排除規則見 SMBus Specification 3.3.1；被排除實例不計入判定，但完整保留於 measurements JSON 備查。",
+  "report_notes": [
+   {
+    "id": "smbus_stretch_attribution",
+    "when": "always",
+    "text": "SMBus clock extension 無法由波形分辨 controller 或 target 造成；tLOW:TEXT／tLOW:CEXT 以 combined 總和與扣 tLOW,MIN 估計（偏高估）分級判定，未宣告歸屬前提時超限為 Indeterminate（unattributed），不判定裝置 Fail。"
+   }
+  ],
+  "report_note_templates": {
+   "none": {
+    "generic_exclusion": "{item}：排除實例 {count} 筆，不計入判定，保留於 measurements JSON 備查。"
+   },
+   "smbus.fsmb_periodic": {
+    "exclusion": "fSMB 下限只判定週期性時脈（SMBus Specification 3.3.1 Table 2 Note 1）；單次非週期延伸週期 {count} 筆改由 tLOW:TEXT／tLOW:CEXT／tTIMEOUT 判定，保留於 measurements JSON 備查。"
+   },
+   "smbus.tbuf_na_prompt": {
+    "na": "tBUF：n/a。{prompt}",
+    "na_reason_suffix": "（{reason}）"
+   },
+   "smbus.stretch_attribution": {
+    "generic_exclusion": "{item}：未完成區間 {count} 筆尚無法判定，該項降為 n/a 並提示長視窗，保留於 measurements JSON 備查。"
+   }
+  },
+  "report_note_template_contract": {
+   "none": {
+    "generic_exclusion": [
+     "item",
+     "count"
+    ]
+   },
+   "smbus.fsmb_periodic": {
+    "exclusion": [
+     "count"
+    ]
+   },
+   "smbus.tbuf_na_prompt": {
+    "na": [
+     "prompt"
+    ],
+    "na_reason_suffix": [
+     "reason"
+    ]
+   },
+   "smbus.stretch_attribution": {
+    "generic_exclusion": [
+     "item",
+     "count"
+    ]
+   }
+  }
+ }
+}

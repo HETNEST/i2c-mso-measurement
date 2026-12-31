@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Phase 2 instrument-discovery tests (the developer, 2026-12-11).
+"""Phase 2 instrument-discovery tests (Developer, 2026-12-11).
 
-the project owner's direction (2026-12-11 17:33): instrument connection shows
+Maintainer' direction (2026-12-11 17:33): instrument connection shows
 the MODEL like NI MAX, so the user cannot connect to the wrong
 instrument. discovery.py enumerates VISA resources and probes
 each with a short-timeout *IDN? (and nothing else — probing must
 not change instrument state).
 
-The fake ResourceManager models the project owner's actual MAX screenshot:
+The fake ResourceManager models Maintainer' actual MAX screenshot:
 one MSO46B (S/N C000000) on USB + LAN INSTR + LAN SOCKET +
 link-local, plus three offline TekscopeSW entries.
 
@@ -30,9 +30,9 @@ IDN = "TEKTRONIX,MSO46B,C000000,CF:91.1CT FV:2.28.19-release.113"
 USB = "USB0::0x0699::0x0527::C000000::INSTR"
 LAN_SOCKET = "TCPIP0::192.0.2.10::4000::SOCKET"
 LAN_INSTR = "TCPIP0::192.0.2.10::inst0::INSTR"
-LAN_LINKLOCAL = "TCPIP0::192.0.2.21::inst0::INSTR"
+LAN_LINKLOCAL = "TCPIP0::169.254.32.94::inst0::INSTR"
 OFFLINE = ["TCPIP0::127.0.0.1::inst0::INSTR",
-           "TCPIP0::192.0.2.20::inst0::INSTR"]
+           "TCPIP0::169.254.240.109::inst0::INSTR"]
 
 
 class FakeInst:
@@ -229,7 +229,7 @@ LAN_REMEMBERED = "TCPIP::192.0.2.10::INSTR"
 
 
 class TestPrimaryDedup(unittest.TestCase):
-    """v17 live run (the project owner 2026-12-14, run-report §33): same
+    """v17 live run (Maintainer 2026-12-14, run-report §33): same
     MSO46B enumerated as USB0:: and USB::; GUI shows it once."""
 
     def test_v17_live_scenario(self):
@@ -237,10 +237,10 @@ class TestPrimaryDedup(unittest.TestCase):
             USB: IDN,
             "TCPIP0::127.0.0.1::inst0::INSTR":
                 open_error("VI_ERROR_INV_PROT"),
-            "TCPIP0::192.0.2.20::inst0::INSTR":
+            "TCPIP0::169.254.240.109::inst0::INSTR":
                 open_error("access violation reading "
                            "0x00007FFE3EDEE32B"),
-            "TCPIP0::192.0.2.21::inst0::INSTR":
+            "TCPIP0::169.254.32.94::inst0::INSTR":
                 open_error("VI_ERROR_RSRC_NFOUND"),
             "TCPIP0::PC-TPE-57MFKC4::inst0::INSTR":
                 open_error("VI_ERROR_INV_PROT"),
@@ -278,7 +278,7 @@ class TestPrimaryDedup(unittest.TestCase):
                          ["LAN", "USB"])
 
     def test_research_x3_scenario(self):
-        # the project owner re-searched in NI MAX and re-ran (2026-12-14):
+        # Maintainer re-searched in NI MAX and re-ran (2026-12-14):
         # resources 3, reachable 3, same instrument x3, 1.05 s.
         # GUI rows: USB (USB0:: spelling) + LAN, interface shown.
         behaviours = {USB: IDN, LAN_INSTR: IDN, USB_BARE: IDN}
@@ -337,7 +337,7 @@ class TestExtraCandidates(unittest.TestCase):
         self.assertEqual(gui[0]["source"], "extra")
 
     def test_unreachable_extra_not_in_gui(self):
-        manual = discovery.tcpip_resource("192.0.2.11")
+        manual = discovery.tcpip_resource("192.0.2.250")
         factory, _r, _o, _rms = make_factory(
             {USB: IDN, manual: TimeoutError("no response")})
         entries = discovery.discover_instruments(
@@ -367,7 +367,7 @@ class TestExtraCandidates(unittest.TestCase):
         with self.assertRaises(ValueError):
             discovery.tcpip_resource("")
         with self.assertRaises(ValueError):
-            discovery.tcpip_resource("TCPIP::192.0.2.10::INSTR")
+            discovery.tcpip_resource("TCPIP::10.0.0.1::INSTR")
 
 
 # Stub discovery child for isolation tests: behaviour keyed by
@@ -379,7 +379,7 @@ args = sys.argv[1:]
 if "--list" in args:
     print(json.dumps({"resources": [
         "USB0::0x0699::0x0527::C000000::INSTR",
-        "TCPIP0::192.0.2.20::inst0::INSTR"]}))
+        "TCPIP0::169.254.240.109::inst0::INSTR"]}))
     sys.exit(0)
 res = args[args.index("--probe-one") + 1]
 if "crash" in res:
@@ -447,7 +447,7 @@ class TestIsolation(unittest.TestCase):
             isolate=True, _child_cmd=self.child_cmd,
             timeout_s=1.5)
         self.assertEqual([e["resource"] for e in entries],
-                         [USB, "TCPIP0::192.0.2.20::inst0::INSTR"])
+                         [USB, "TCPIP0::169.254.240.109::inst0::INSTR"])
         self.assertTrue(all(e["reachable"] for e in entries))
 
 

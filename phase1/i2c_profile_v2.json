@@ -1,0 +1,1279 @@
+{
+ "schema_version": 2,
+ "registry_status": "product_registry_stage1_8_packets_traceability_dispatch",
+ "protocol": {
+  "id": "i2c",
+  "label": "I2C"
+ },
+ "standard": {
+  "name": "UM10204",
+  "version": "Rev. 7.0",
+  "date": "2021-10-01",
+  "source": "Table 11 (p.44) limits; Figure 38 (p.45) anchors",
+  "excluded_items": [
+   {
+    "id": "Cb"
+   },
+   {
+    "id": "VnL"
+   },
+   {
+    "id": "VnH"
+   }
+  ]
+ },
+ "signals": [
+  {
+   "role": "SDA",
+   "default_channel": 2,
+   "lane_order": 1,
+   "lane_label": "SDA"
+  },
+  {
+   "role": "SCL",
+   "default_channel": 1,
+   "lane_order": 2,
+   "lane_label": "SCL"
+  }
+ ],
+ "thresholds": {
+  "mode": "ratio",
+  "low": {
+   "formula": "0.3*VDD",
+   "fraction_of_vdd": 0.3,
+   "label": "VIL(max)"
+  },
+  "high": {
+   "formula": "0.7*VDD",
+   "fraction_of_vdd": 0.7,
+   "label": "VIH(min)"
+  },
+  "per_signal_overrides": {},
+  "note": "Ratio mode evaluates low=0.3*VDD, high=0.7*VDD with the current float operation order. Absolute mode (other protocols) declares fixed VIH/VIL volts instead; see schema."
+ },
+ "judgment": {
+  "rule": "worst_single_instance_in_capture",
+  "margin": "only-min: value-min; only-max: max-value; both: min(value-min, max-value); blank side contributes nothing",
+  "pass_when": "margin >= 0",
+  "tie_break": "smaller measured value",
+  "blank_limit": "no limit on that side, displayed as —, ignored"
+ },
+ "modes": [
+  {
+   "id": "Sm",
+   "label": "Standard-mode",
+   "runnable": true
+  },
+  {
+   "id": "Fm",
+   "label": "Fast-mode",
+   "runnable": true
+  },
+  {
+   "id": "Fm+",
+   "label": "Fast-mode Plus",
+   "runnable": true
+  },
+  {
+   "id": "Hs",
+   "label": "High-speed mode",
+   "runnable": false,
+   "unavailable_reason": "Hs 模式限值尚未納入，暫無法量測（需支援 Hs 的裝置與限值確認）"
+  }
+ ],
+ "acquisition_presets": [
+  {
+   "id": "timing_400us",
+   "label": "400 µs",
+   "status": "implemented",
+   "default": true,
+   "window_us": 400,
+   "dt_target_ns": 0.64,
+   "timebase_us_per_div": 40,
+   "record_length_target": 625000
+  },
+  {
+   "id": "timing_1ms",
+   "label": "1 ms",
+   "status": "implemented",
+   "default": false,
+   "window_us": 1000,
+   "dt_target_ns": 0.64,
+   "timebase_us_per_div": 100,
+   "record_length_target": 1562500
+  },
+  {
+   "id": "timing_2ms",
+   "label": "2 ms",
+   "status": "implemented",
+   "default": false,
+   "window_us": 2000,
+   "dt_target_ns": 0.64,
+   "timebase_us_per_div": 200,
+   "record_length_target": 3125000
+  },
+  {
+   "id": "long_window_timeout",
+   "label": "長視窗 timeout（預留）",
+   "status": "reserved_not_implemented",
+   "default": false,
+   "window_ms_min": 50,
+   "dt_target_us": null,
+   "purpose": "Reserved for a future protocol whose timeout events are 25-35 ms (e.g. SMBus): window must cover the full timeout plus context at coarse dt. dt precision budget, record length and readback verification are frozen only when that protocol's spec is frozen. Not selectable in the current product; no such item exists in this registry.",
+   "applies_to_item_kinds": [
+    "timeout"
+   ]
+  }
+ ],
+ "items": [
+  {
+   "id": "fSCL",
+   "order": 1,
+   "parameter": "SCL clock frequency",
+   "unit": "kHz",
+   "kind": "frequency_interval",
+   "group": null,
+   "limits": {
+    "Sm": {
+     "min": 0,
+     "max": 100
+    },
+    "Fm": {
+     "min": 0,
+     "max": 400
+    },
+    "Fm+": {
+     "min": 0,
+     "max": 1000
+    }
+   },
+   "anchors": [
+    {
+     "signal": "SCL",
+     "edge": "rising",
+     "threshold": "low",
+     "role": "start"
+    },
+    {
+     "signal": "SCL",
+     "edge": "rising",
+     "threshold": "low",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "i2c.fscl_bit_clock_report_pool",
+    "description": "Periods between consecutive bit-clock SCL rising edges within one transaction; report pool further excludes suspected clock-stretching intervals (I2C-only reporting policy, Maintainer 2026-12-10). Worst = fastest frequency in report pool (max-only margin).",
+    "exclusions": [
+     {
+      "id": "non_bit_clock_interval",
+      "description": "Intervals spanning idle gap or Sr, or ending at a STOP-setup rise, are not clock periods (structure-layer classification)."
+     },
+     {
+      "id": "suspected_clock_stretch",
+      "description": "SCL LOW inside interval > 1.3x capture tLOW median: excluded from report pool only; retained in JSON with suspected_stretch/excluded_from_fscl_report/low_median_ratio. Heuristic, not a UM10204 definition; stretching is allowed behaviour.",
+      "heuristic": {
+       "low_gt_factor_of_tlow_median": 1.3
+      },
+      "scope": "i2c_report_only",
+      "must_not_be_inherited_by_other_protocols": true
+     }
+    ],
+    "fragment_policy": "not_applicable_no_open_transaction_rises_classified_idle",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": true,
+    "inheritance": "none_explicit_per_item",
+    "warning_when": "excluded share > 20% or report-pool n < 10"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取無可量測實例，未提供量測值",
+    "na_codes": []
+   },
+   "report_notes_generator": "i2c.fscl_stretch_exclusion",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core"
+    ],
+    "gui_row": "core"
+   },
+   "judge_limits": {
+    "Sm": {
+     "min": null,
+     "max": 100
+    },
+    "Fm": {
+     "min": null,
+     "max": 400
+    },
+    "Fm+": {
+     "min": null,
+     "max": 1000
+    }
+   },
+   "judge_limits_note": "Table 11 min 0 is a degenerate bound (no lower limit), shown in CSV Min column but NOT passed to judge(); margin = max - value only. GUI row Min therefore shows the judge limit (blank)."
+  },
+  {
+   "id": "tHD;STA",
+   "order": 2,
+   "parameter": "hold time (repeated) START condition",
+   "unit": "us",
+   "kind": "interval",
+   "group": null,
+   "limits": {
+    "Sm": {
+     "min": 4.0,
+     "max": null
+    },
+    "Fm": {
+     "min": 0.6,
+     "max": null
+    },
+    "Fm+": {
+     "min": 0.26,
+     "max": null
+    }
+   },
+   "anchors": [
+    {
+     "signal": "SDA",
+     "edge": "falling",
+     "threshold": "low",
+     "role": "start"
+    },
+    {
+     "signal": "SCL",
+     "edge": "falling",
+     "threshold": "high",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "i2c.thd_sta_all_starts",
+    "description": "One instance per START/Sr.",
+    "exclusions": [],
+    "fragment_policy": "not_applicable_instances_defined_by_start_events",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": false,
+    "inheritance": "none_explicit_per_item"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取無可量測實例，未提供量測值",
+    "na_codes": []
+   },
+   "report_notes_generator": "none",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core"
+    ],
+    "gui_row": "core"
+   }
+  },
+  {
+   "id": "tLOW",
+   "order": 3,
+   "parameter": "LOW period of the SCL clock",
+   "unit": "us",
+   "kind": "interval",
+   "group": null,
+   "limits": {
+    "Sm": {
+     "min": 4.7,
+     "max": null
+    },
+    "Fm": {
+     "min": 1.3,
+     "max": null
+    },
+    "Fm+": {
+     "min": 0.5,
+     "max": null
+    }
+   },
+   "anchors": [
+    {
+     "signal": "SCL",
+     "edge": "falling",
+     "threshold": "low",
+     "role": "start"
+    },
+    {
+     "signal": "SCL",
+     "edge": "rising",
+     "threshold": "low",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "i2c.tlow_all_lows",
+    "description": "All SCL LOW periods. Suspected-stretch flag is evidence only and is explicitly NOT excluded here (min-only item).",
+    "exclusions": [],
+    "fragment_policy": "include_phase_independent",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": false,
+    "inheritance": "none_explicit_per_item"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取無可量測實例，未提供量測值",
+    "na_codes": []
+   },
+   "report_notes_generator": "none",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core"
+    ],
+    "gui_row": "core"
+   }
+  },
+  {
+   "id": "tHIGH",
+   "order": 4,
+   "parameter": "HIGH period of the SCL clock",
+   "unit": "us",
+   "kind": "interval",
+   "group": null,
+   "limits": {
+    "Sm": {
+     "min": 4.0,
+     "max": null
+    },
+    "Fm": {
+     "min": 0.6,
+     "max": null
+    },
+    "Fm+": {
+     "min": 0.26,
+     "max": null
+    }
+   },
+   "anchors": [
+    {
+     "signal": "SCL",
+     "edge": "rising",
+     "threshold": "high",
+     "role": "start"
+    },
+    {
+     "signal": "SCL",
+     "edge": "falling",
+     "threshold": "high",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "i2c.thigh_no_idle_span",
+    "description": "SCL HIGH periods not spanning an idle gap, STOP/START or Sr.",
+    "exclusions": [
+     {
+      "id": "spans_idle_or_sr",
+      "description": "Interval containing STOP, non-repeated START or Sr is not a clock HIGH period."
+     }
+    ],
+    "fragment_policy": "include_unless_spanning_idle_or_sr",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": true,
+    "inheritance": "none_explicit_per_item"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取無可量測實例，未提供量測值",
+    "na_codes": []
+   },
+   "report_notes_generator": "none",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core"
+    ],
+    "gui_row": "core"
+   }
+  },
+  {
+   "id": "tSU;STA",
+   "order": 5,
+   "parameter": "set-up time for a repeated START condition",
+   "unit": "us",
+   "kind": "interval",
+   "group": null,
+   "limits": {
+    "Sm": {
+     "min": 4.7,
+     "max": null
+    },
+    "Fm": {
+     "min": 0.6,
+     "max": null
+    },
+    "Fm+": {
+     "min": 0.26,
+     "max": null
+    }
+   },
+   "anchors": [
+    {
+     "signal": "SCL",
+     "edge": "rising",
+     "threshold": "high",
+     "role": "start"
+    },
+    {
+     "signal": "SDA",
+     "edge": "falling",
+     "threshold": "high",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "i2c.tsu_sta_sr_only",
+    "description": "One instance per repeated START (Sr); end anchor is SDA falling @high (Figure 38 upper tick).",
+    "exclusions": [],
+    "fragment_policy": "not_applicable_instances_defined_by_sr_events",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": false,
+    "inheritance": "none_explicit_per_item"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取無可量測實例，未提供量測值",
+    "na_codes": []
+   },
+   "report_notes_generator": "none",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core"
+    ],
+    "gui_row": "core"
+   }
+  },
+  {
+   "id": "tHD;DAT",
+   "order": 6,
+   "parameter": "data hold time (I2C-bus devices)",
+   "unit": "us",
+   "kind": "interval",
+   "group": null,
+   "limits": {
+    "Sm": {
+     "min": 0,
+     "max": null
+    },
+    "Fm": {
+     "min": 0,
+     "max": null
+    },
+    "Fm+": {
+     "min": 0,
+     "max": null
+    }
+   },
+   "anchors": [
+    {
+     "signal": "SCL",
+     "edge": "falling",
+     "threshold": "low",
+     "role": "start"
+    },
+    {
+     "signal": "SDA",
+     "edge": "either",
+     "threshold": "low",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "i2c.thd_dat_first_transition",
+    "description": "SCL falling @low to FIRST SDA transition @low in the window (hold ends at first deviation; handover worst-point rule does NOT apply). Min 0 is a real signed lower limit and IS judged. Footnote [3] conditional max is not a pass/fail limit.",
+    "exclusions": [],
+    "fragment_policy": "include_phase_independent",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": false,
+    "inheritance": "none_explicit_per_item"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取無可量測實例，未提供量測值",
+    "na_codes": []
+   },
+   "report_notes_generator": "none",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core"
+    ],
+    "gui_row": "core"
+   }
+  },
+  {
+   "id": "tSU;DAT",
+   "order": 7,
+   "parameter": "data set-up time",
+   "unit": "ns",
+   "kind": "interval",
+   "group": null,
+   "limits": {
+    "Sm": {
+     "min": 250,
+     "max": null
+    },
+    "Fm": {
+     "min": 100,
+     "max": null
+    },
+    "Fm+": {
+     "min": 50,
+     "max": null
+    }
+   },
+   "anchors": [
+    {
+     "signal": "SDA",
+     "edge": "either",
+     "threshold": "low",
+     "role": "start"
+    },
+    {
+     "signal": "SCL",
+     "edge": "rising",
+     "threshold": "low",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "i2c.tsu_dat_all_transitions",
+    "description": "Every SDA transition @low while SCL is LOW, to next SCL rising @low.",
+    "exclusions": [],
+    "fragment_policy": "include_phase_independent",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": false,
+    "inheritance": "none_explicit_per_item"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取無可量測實例，未提供量測值",
+    "na_codes": []
+   },
+   "report_notes_generator": "none",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core"
+    ],
+    "gui_row": "core"
+   }
+  },
+  {
+   "id": "tr",
+   "order": 8,
+   "parameter": "rise time of both SDA and SCL signals",
+   "unit": "ns",
+   "kind": "edge_interval",
+   "group": {
+    "id": "tr",
+    "children_per_line": [
+     "SCL",
+     "SDA"
+    ],
+    "gui_default": "collapsed",
+    "child_parameter_template": "rise time of {line} signal"
+   },
+   "limits": {
+    "Sm": {
+     "min": null,
+     "max": 1000
+    },
+    "Fm": {
+     "min": 20,
+     "max": 300
+    },
+    "Fm+": {
+     "min": null,
+     "max": 120
+    }
+   },
+   "anchors": [
+    {
+     "signal": "per_line",
+     "edge": "rising",
+     "threshold": "low",
+     "role": "start"
+    },
+    {
+     "signal": "per_line",
+     "edge": "rising",
+     "threshold": "high",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "i2c.tr_both_lines_union",
+    "description": "Union of SCL and SDA rising-edge instances; worst across both lines; per-line children shown nested (GUI collapsed by default) and as extra HTML rows.",
+    "exclusions": [],
+    "fragment_policy": "include_phase_independent",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": false,
+    "inheritance": "none_explicit_per_item",
+    "lines": [
+     "SCL",
+     "SDA"
+    ],
+    "per_line_children": [
+     "SCL",
+     "SDA"
+    ]
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取無可量測實例，未提供量測值",
+    "na_codes": []
+   },
+   "report_notes_generator": "none",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core",
+     "per_line_children"
+    ],
+    "gui_row": "core_with_nested_children"
+   }
+  },
+  {
+   "id": "tf",
+   "order": 9,
+   "parameter": "fall time of both SDA and SCL signals",
+   "unit": "ns",
+   "kind": "edge_interval",
+   "group": {
+    "id": "tf",
+    "children_per_line": [
+     "SCL",
+     "SDA"
+    ],
+    "gui_default": "collapsed",
+    "child_parameter_template": "fall time of {line} signal"
+   },
+   "limits": {
+    "Sm": {
+     "min": null,
+     "max": 300
+    },
+    "Fm": {
+     "min": {
+      "formula": "20*(VDD/5.5)"
+     },
+     "max": 300
+    },
+    "Fm+": {
+     "min": {
+      "formula": "20*(VDD/5.5)"
+     },
+     "max": 120
+    }
+   },
+   "anchors": [
+    {
+     "signal": "per_line",
+     "edge": "falling",
+     "threshold": "high",
+     "role": "start"
+    },
+    {
+     "signal": "per_line",
+     "edge": "falling",
+     "threshold": "low",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "i2c.tf_both_lines_union",
+    "description": "Union of SCL and SDA falling-edge instances; worst across both lines; per-line children as tr. Engine stores instance t0=@low time, t1=@high time (presentation anchor order reverses them).",
+    "exclusions": [],
+    "fragment_policy": "include_phase_independent",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": false,
+    "inheritance": "none_explicit_per_item",
+    "lines": [
+     "SCL",
+     "SDA"
+    ],
+    "per_line_children": [
+     "SCL",
+     "SDA"
+    ]
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取無可量測實例，未提供量測值",
+    "na_codes": []
+   },
+   "report_notes_generator": "none",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core",
+     "per_line_children"
+    ],
+    "gui_row": "core_with_nested_children"
+   }
+  },
+  {
+   "id": "tSU;STO",
+   "order": 10,
+   "parameter": "set-up time for STOP condition",
+   "unit": "us",
+   "kind": "interval",
+   "group": null,
+   "limits": {
+    "Sm": {
+     "min": 4.0,
+     "max": null
+    },
+    "Fm": {
+     "min": 0.6,
+     "max": null
+    },
+    "Fm+": {
+     "min": 0.26,
+     "max": null
+    }
+   },
+   "anchors": [
+    {
+     "signal": "SCL",
+     "edge": "rising",
+     "threshold": "high",
+     "role": "start"
+    },
+    {
+     "signal": "SDA",
+     "edge": "rising",
+     "threshold": "low",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "i2c.tsu_sto_all_stops",
+    "description": "One instance per STOP.",
+    "exclusions": [],
+    "fragment_policy": "not_applicable_instances_defined_by_stop_events",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": false,
+    "inheritance": "none_explicit_per_item"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取無可量測實例，未提供量測值",
+    "na_codes": []
+   },
+   "report_notes_generator": "none",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core"
+    ],
+    "gui_row": "core"
+   }
+  },
+  {
+   "id": "tBUF",
+   "order": 11,
+   "parameter": "bus free time between a STOP and START condition",
+   "unit": "us",
+   "kind": "interval",
+   "group": null,
+   "limits": {
+    "Sm": {
+     "min": 4.7,
+     "max": null
+    },
+    "Fm": {
+     "min": 1.3,
+     "max": null
+    },
+    "Fm+": {
+     "min": 0.5,
+     "max": null
+    }
+   },
+   "anchors": [
+    {
+     "signal": "SDA",
+     "edge": "rising",
+     "threshold": "high",
+     "role": "start"
+    },
+    {
+     "signal": "SDA",
+     "edge": "falling",
+     "threshold": "high",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "i2c.tbuf_stop_to_next_start",
+    "description": "STOP complete (SDA rising @high) to next START begins (SDA falling @high) within the same capture.",
+    "exclusions": [],
+    "fragment_policy": "not_applicable_instances_defined_by_stop_start_pairs",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": false,
+    "inheritance": "none_explicit_per_item"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取未包含 STOP → 下一個 START，無法量測 tBUF，請延長擷取時間或擷取含兩次交易的波形後重新量測",
+    "na_codes": []
+   },
+   "report_notes_generator": "i2c.tbuf_na_prompt",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core"
+    ],
+    "gui_row": "core"
+   }
+  },
+  {
+   "id": "tVD;DAT",
+   "order": 12,
+   "parameter": "data valid time",
+   "unit": "us",
+   "kind": "interval",
+   "group": null,
+   "limits": {
+    "Sm": {
+     "max": 3.45,
+     "min": null
+    },
+    "Fm": {
+     "max": 0.9,
+     "min": null
+    },
+    "Fm+": {
+     "max": 0.45,
+     "min": null
+    }
+   },
+   "anchors": [
+    {
+     "signal": "SCL",
+     "edge": "falling",
+     "threshold": "low",
+     "role": "start"
+    },
+    {
+     "signal": "SDA",
+     "edge": "valid_output",
+     "threshold": "worse_of_falling_low_rising_high",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "i2c.tvd_dat_handover_worst_fragment_excluded",
+    "description": "Data-bit windows: SCL falling @low to SDA output valid, WORST valid point among all SDA transitions in window (falling @low / rising @high, latest wins; handover rule). Bit with no SDA transition produces no instance.",
+    "exclusions": [
+     {
+      "id": "fragment_bit",
+      "description": "Bits before first START excluded (unknown byte phase, DAT/ACK classification unreliable); retained in JSON with fragment/excluded flags and counts."
+     }
+    ],
+    "fragment_policy": "exclude",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": true,
+    "inheritance": "none_explicit_per_item"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取未包含 START，無法量測 tVD，請增加水平刻度（延長擷取時間）以擷取更完整的波形後重新量測",
+    "na_codes": [
+     "no_start",
+     "fragment_only",
+     "no_instance"
+    ],
+    "prompt_templates": {
+     "no_start": "本次擷取未包含 START，無法量測 tVD，請增加水平刻度（延長擷取時間）以擷取更完整的波形後重新量測",
+     "fragment_only": "本次擷取 START 後無可量測 tVD;DAT 實例（第一個 START 之前的片段位元 {count} 個實例已排除），請增加水平刻度（延長擷取時間）以擷取更完整的波形後重新量測",
+     "no_instance": "本次擷取無可量測 tVD;DAT 實例，請增加水平刻度（延長擷取時間）以擷取更完整的波形後重新量測"
+    },
+    "prompt_template_contract": {
+     "no_start": [],
+     "fragment_only": [
+      "count"
+     ],
+     "no_instance": []
+    },
+    "prompt_note": "prompt is the generic fallback (identical to prompt_templates.no_start, loader-enforced); the extractor renders the per-na_code template with exactly the prompt_template_contract placeholders for that code, so no declared copy is dead (stage 1.6; per-code contract stage 1.7)"
+   },
+   "report_notes_generator": "i2c.tvd_exclusion_generic",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core"
+    ],
+    "gui_row": "core"
+   }
+  },
+  {
+   "id": "tVD;ACK",
+   "order": 13,
+   "parameter": "data valid acknowledge time",
+   "unit": "us",
+   "kind": "interval",
+   "group": null,
+   "limits": {
+    "Sm": {
+     "max": 3.45,
+     "min": null
+    },
+    "Fm": {
+     "max": 0.9,
+     "min": null
+    },
+    "Fm+": {
+     "max": 0.45,
+     "min": null
+    }
+   },
+   "anchors": [
+    {
+     "signal": "SCL",
+     "edge": "falling",
+     "threshold": "low",
+     "role": "start"
+    },
+    {
+     "signal": "SDA",
+     "edge": "valid_output",
+     "threshold": "worse_of_falling_low_rising_high",
+     "role": "end"
+    }
+   ],
+   "pool_policy": {
+    "policy_id": "i2c.tvd_ack_ack_only_handover_worst_fragment_excluded",
+    "description": "9th-clock windows, ACK instances only; handover worst-valid-point rule as tVD;DAT.",
+    "exclusions": [
+     {
+      "id": "nack_instance",
+      "description": "NACK slots excluded: no acknowledgement signal to measure (Maintainer 2026-12-11); retained in JSON with excluded_from_tvdack_report and counts."
+     },
+     {
+      "id": "fragment_bit",
+      "description": "Bits before first START excluded; retained in JSON with flags and counts."
+     }
+    ],
+    "fragment_policy": "exclude",
+    "worst_selection": "smallest_margin_tie_smaller_value",
+    "excluded_instances_retained_in_json": true,
+    "inheritance": "none_explicit_per_item"
+   },
+   "na_policy": {
+    "when_pool_empty": "na_with_prompt",
+    "prompt": "本次擷取未包含 START，無法量測 tVD，請增加水平刻度（延長擷取時間）以擷取更完整的波形後重新量測",
+    "na_codes": [
+     "no_start",
+     "fragment_only",
+     "no_ack",
+     "no_instance"
+    ],
+    "prompt_templates": {
+     "no_start": "本次擷取未包含 START，無法量測 tVD，請增加水平刻度（延長擷取時間）以擷取更完整的波形後重新量測",
+     "fragment_only": "本次擷取 START 後無可量測 tVD;ACK 實例（第一個 START 之前的片段位元 {count} 個實例已排除），請增加水平刻度（延長擷取時間）以擷取更完整的波形後重新量測",
+     "no_ack": "本次擷取無 ACK 實例（{nack} 個 NACK 實例、{frag} 個片段實例已排除），無法量測 tVD;ACK",
+     "no_instance": "本次擷取無可量測 tVD;ACK 實例，請增加水平刻度（延長擷取時間）以擷取更完整的波形後重新量測"
+    },
+    "prompt_template_contract": {
+     "no_start": [],
+     "fragment_only": [
+      "count"
+     ],
+     "no_ack": [
+      "nack",
+      "frag"
+     ],
+     "no_instance": []
+    },
+    "prompt_note": "prompt is the generic fallback (identical to prompt_templates.no_start, loader-enforced); the extractor renders the per-na_code template with exactly the prompt_template_contract placeholders for that code, so no declared copy is dead (stage 1.6; per-code contract stage 1.7)"
+   },
+   "report_notes_generator": "i2c.tvdack_exclusion",
+   "presentation": {
+    "csv_row": true,
+    "html_rows": [
+     "core"
+    ],
+    "gui_row": "core"
+   }
+  }
+ ],
+ "trigger": {
+  "blank_field_rule": "A blank Address/Data field is not written into the trigger; both blank -> START; Address+Data with one blank downgrades to the filled side.",
+  "conditions": [
+   {
+    "id": "STARt",
+    "label": "開始條件 START",
+    "fields": []
+   },
+   {
+    "id": "STOP",
+    "label": "停止條件 STOP",
+    "fields": []
+   },
+   {
+    "id": "REPEATstart",
+    "label": "Repeated START (Sr)",
+    "fields": []
+   },
+   {
+    "id": "ACKMISS",
+    "label": "遺失確認 Missing ACK",
+    "fields": []
+   },
+   {
+    "id": "ADDRess",
+    "label": "位址 Address",
+    "fields": [
+     "address"
+    ]
+   },
+   {
+    "id": "DATa",
+    "label": "資料 Data",
+    "fields": [
+     "data"
+    ]
+   },
+   {
+    "id": "ADDRANDDATA",
+    "label": "位址＋資料 Address+Data",
+    "fields": [
+     "address",
+     "data"
+    ]
+   }
+  ],
+  "fields": [
+   {
+    "id": "address",
+    "label": "Address",
+    "format": "hex",
+    "range": "00-3FF (00-7F 7-bit, 080-3FF 10-bit)"
+   },
+   {
+    "id": "data",
+    "label": "Data",
+    "format": "hex_bytes",
+    "range": "00-FF per byte"
+   }
+  ]
+ },
+ "decode": {
+  "columns": [
+   {
+    "id": "packet_id",
+    "label": "Packet",
+    "type": "int"
+   },
+   {
+    "id": "index",
+    "label": "Index",
+    "type": "int"
+   },
+   {
+    "id": "segment_index",
+    "label": "Segment",
+    "type": "int"
+   },
+   {
+    "id": "t_start_us",
+    "label": "Start (µs)",
+    "type": "float_or_none"
+   },
+   {
+    "id": "t_stop_us",
+    "label": "Stop (µs)",
+    "type": "float_or_none"
+   },
+   {
+    "id": "address_7bit",
+    "label": "Address (7-bit)",
+    "type": "int_or_none"
+   },
+   {
+    "id": "address",
+    "label": "Address",
+    "type": "int_or_none"
+   },
+   {
+    "id": "address_bits",
+    "label": "Address bits",
+    "type": "int_or_none"
+   },
+   {
+    "id": "address_hex",
+    "label": "Address hex",
+    "type": "string"
+   },
+   {
+    "id": "address_byte",
+    "label": "Address byte",
+    "type": "string_or_none"
+   },
+   {
+    "id": "rw",
+    "label": "R/W",
+    "type": "string"
+   },
+   {
+    "id": "data_hex",
+    "label": "Data",
+    "type": "string"
+   },
+   {
+    "id": "ack_flags",
+    "label": "ACK/NACK",
+    "type": "string"
+   },
+   {
+    "id": "error",
+    "label": "Error",
+    "type": "string_or_empty"
+   },
+   {
+    "id": "n_bytes",
+    "label": "Bytes",
+    "type": "int"
+   },
+   {
+    "id": "complete",
+    "label": "Complete",
+    "type": "bool"
+   },
+   {
+    "id": "segments",
+    "label": "Segments",
+    "type": "string_or_empty"
+   },
+   {
+    "id": "scope_cross_check",
+    "label": "Scope cross-check",
+    "type": "string"
+   },
+   {
+    "id": "fail_items",
+    "label": "Fail items",
+    "type": "list_pipe"
+   },
+   {
+    "id": "worst_items",
+    "label": "Worst items",
+    "type": "list_pipe"
+   },
+   {
+    "id": "search_text",
+    "label": "Search text",
+    "type": "string",
+    "presentation": "internal"
+   }
+  ],
+  "filters": [
+   {
+    "id": "only_fail_related",
+    "column": "fail_items",
+    "match": "nonempty"
+   },
+   {
+    "id": "only_nack",
+    "column": "ack_flags",
+    "match": "token",
+    "value": "NACK"
+   },
+   {
+    "id": "address",
+    "column": "address_7bit",
+    "match": "equals"
+   }
+  ],
+  "search": "token AND full-text over declared columns (platform engine); token semantics are protocol-pack code"
+ },
+ "capability": {
+  "required_option_family": "SREMBD (I2C+SPI trigger/decode/search/event table)",
+  "attribution_status": "unresolved_phase3_do_not_claim_demo_licence_capability_as_option_capability"
+ },
+ "presentation": {
+  "result_csv_rows": 13,
+  "html_result_rows": 17,
+  "lane_order": [
+   "SDA",
+   "SCL"
+  ],
+  "decode_band_position": "below_lanes",
+  "exclusion_notes_empty": "本次無排除項目。",
+  "exclusion_notes_footer": "排除規則見 UM10204 凍結規格；被排除實例不計入判定，但完整保留於 measurements JSON 備查。",
+  "report_notes": [
+   {
+    "id": "o1_dut_characteristic",
+    "when": "always",
+    "text": "O1 記錄：Sr 前週期系統性偏快約 3.5% 為 DUT 特徵，不調查（Maintainer 2026-12-10 16:50 定案）。"
+   },
+   {
+    "id": "hs_synthetic_only",
+    "when": "mode_hs",
+    "text": "Hs 模式：限值取 100 pF 欄（合成驗證預設）；現行 DUT 不支援 Hs，Hs 驗證以合成波形離線進行（Maintainer 2026-12-10 17:01 定案）。"
+   },
+   {
+    "id": "reserved_address_rendering",
+    "when": "decode_address_0x79",
+    "text": "若示波器事件表出現 102／103／152／153，並非真實 10-bit 位址，是示波器把 7-bit 0x79 影格渲染為 10-bit 首部；本報告一律以 7-bit 解讀（0x79）為準。"
+   }
+  ],
+  "report_note_templates": {
+   "none": {
+    "generic_exclusion": "{item}：排除實例 {count} 筆，不計入判定，保留於 measurements JSON 備查。"
+   },
+   "i2c.fscl_stretch_exclusion": {
+    "exclusion": "fSCL 報告池排除疑似 clock stretching 週期 {count} 筆；被排除週期保留備查，stretching 為允許行為，非違規。"
+   },
+   "i2c.tbuf_na_prompt": {
+    "na": "tBUF：n/a。{prompt}",
+    "na_reason_suffix": "（{reason}）"
+   },
+   "i2c.tvd_exclusion_generic": {
+    "na": "{item}：n/a。{reason}",
+    "generic_exclusion": "{item}：排除實例 {count} 筆，不計入判定，保留於 measurements JSON 備查。"
+   },
+   "i2c.tvdack_exclusion": {
+    "exclusion": "tVD;ACK 只計 ACK 實例：本次{parts}（ACK 池 n={n}），排除實例保留於 measurements JSON 備查。",
+    "exclusion_part_nack": "排除 NACK {count} 筆",
+    "exclusion_part_fragment": "排除擷取片段實例 {count} 筆",
+    "exclusion_fallback": "tVD;ACK 只計 ACK 實例：本次排除 NACK {count} 筆（ACK 池 n={n}），排除實例保留於 measurements JSON 備查。",
+    "na": "{item}：n/a。{reason}"
+   }
+  },
+  "report_note_template_contract": {
+   "none": {
+    "generic_exclusion": ["item", "count"]
+   },
+   "i2c.fscl_stretch_exclusion": {
+    "exclusion": ["count"]
+   },
+   "i2c.tbuf_na_prompt": {
+    "na": ["prompt"],
+    "na_reason_suffix": ["reason"]
+   },
+   "i2c.tvd_exclusion_generic": {
+    "na": ["item", "reason"],
+    "generic_exclusion": ["item", "count"]
+   },
+   "i2c.tvdack_exclusion": {
+    "exclusion": ["parts", "n"],
+    "exclusion_part_nack": ["count"],
+    "exclusion_part_fragment": ["count"],
+    "exclusion_fallback": ["count", "n"],
+    "na": ["item", "reason"]
+   }
+  }
+ }
+}

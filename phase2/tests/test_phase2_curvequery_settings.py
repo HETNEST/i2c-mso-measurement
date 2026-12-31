@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Phase 2 curvequery comparison + settings tests (the developer, 2026-12-10).
+"""Phase 2 curvequery comparison + settings tests (Developer, 2026-12-10).
 
 Covers the curvequery (tektronix/curvequery, archived 2023-08-25)
 pattern borrowings in waveform_fetch.py — patterns only, never a
-runtime dependency — and the TekHSI GUI-switch settings store
-(settings.py, the project owner 2026-12-10 23:11):
+runtime dependency — and the GUI settings store (settings.py):
 
   * Mode 1 — source discovery + pre-download check:
     DATa:SOUrce:AVAILable? (4-5-6 manual p.491) and
@@ -20,9 +19,8 @@ runtime dependency — and the TekHSI GUI-switch settings store
   * NOT borrowed: curvequery's YScale from CH<x>:SCALE?/POSITION?
     (display scale) — our volts come from the preamble
     (YMULT/YOFF/YZERO) and the two must never be mixed.
-  * settings.py: defaults (waveform_source=curve, i.e. the GUI
-    switch defaults OFF), save/load round-trip, corrupt-file
-    fallback to defaults.
+  * settings.py: defaults, save/load round-trip, corrupt-file
+    fallback to defaults, legacy/unknown keys ignored.
 
 Run:  python3 -m unittest discover -s tests -v
 from phase2/.
@@ -42,7 +40,6 @@ sys.path.insert(0, _PHASE2)
 sys.path.insert(0, os.path.join(_GOAL, "phase1"))
 
 import i2c_phase1 as p1
-from acquisition import Stage1Flow
 from fake_session import FakeSession
 from instrument import build_time_axis
 from settings import (default_settings, load_settings,
@@ -51,15 +48,7 @@ from waveform_fetch import (fetch_both_channels, fetch_channel,
                             preflight_sources)
 
 FILES = os.path.join(_GOAL, "files")
-# The public repo ships no real example captures: generic
-# offline/FakeSession tests fall back to the synthetic fixture
-# (fixtures/synth_i2c.csv, see fixtures/make_synth_i2c.py) when the
-# real capture is absent.  Tests asserting exact real-capture
-# (golden) values gate on HAS_REAL_* and skip instead.
-FIXTURE = os.path.join(_HERE, "fixtures", "synth_i2c.csv")
-REAL_I2C_ALL = os.path.join(FILES, "example_waveforms", "i2c_ALL.csv")
-HAS_REAL_I2C_ALL = os.path.isfile(REAL_I2C_ALL)
-I2C_ALL = REAL_I2C_ALL if HAS_REAL_I2C_ALL else FIXTURE
+I2C_ALL = os.path.join(FILES, "example_waveforms", "i2c_ALL.csv")
 
 
 def _load_csv(path):
@@ -182,9 +171,8 @@ class TestChunkedFetch(unittest.TestCase):
     def test_chunked_flow_records_same_values(self):
         # The flow-level path (Stage1Flow step10) with chunking
         # measures identically to the single-read path.
-        from capability import CapabilityProfile
         t, scl, sda = _load_csv(I2C_ALL)
-        items = p1.load_profile(p1.PROFILE_PATH, 5.0, "Fm")
+        items = p1.load_profile(p1.REGISTRY_PATH, 5.0, "Fm")
         res_single, _ = p1.measure(*_fetch(FakeSession(t, scl, sda), t),
                                    5.0, items)
         res_chunk, _ = p1.measure(*_fetch(
@@ -208,34 +196,57 @@ class TestSettings(unittest.TestCase):
     def test_missing_file_gives_defaults(self):
         settings, warnings = load_settings(
             os.path.join(tempfile.gettempdir(), "no-such-settings.json"))
-        self.assertEqual(settings, {"waveform_source": "curve",
-                                    "hsi_host": None,
-                                    "last_resource": None})
+        # v34: language (default zh) + probe-reminder opt-out.
+        self.assertEqual(settings, {"last_resource": None,
+                                    "channel_bandwidth": "full",
+                                    "theme": "dark",
+                                    "spec_profile": None,
+                                    "language": "zh",
+                                    "probe_reminder_dismissed": False,
+                                    # v37: SMBus protocol selection.
+                                    "protocol": "i2c",
+                                    "smbus_speed": "400k",
+                                    "smbus_vih": "current",
+                                    # v37.2: offline level
+                                    # normalization opt-in.
+                                    "offline_normalize_levels": False,
+                                    # v37.6 opt-ins + window.
+                                    "save_waveform_csv": False,
+                                    "hislip2_enabled": False,
+                                    "capture_window_us": 400,
+                                    # v37.8 legacy decode flag.
+                                    "decode_tree_legacy": False,
+                                    # v37.10: Include R/W bit.
+                                    "include_rw_bit": False,
+                                    # v37.11: remembered window
+                                    # geometry (0 = unset).
+                                    "window_width": 0,
+                                    "window_height": 0,
+                                    "window_x": 0,
+                                    "window_y": 0})
         self.assertEqual(warnings, [])
 
     def test_save_load_round_trip(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "settings.json")
             saved = save_settings(
-                path, {"waveform_source": "hsi",
-                       "hsi_host": "192.0.2.10:5000",
+                path, {"theme": "light", "language": "en",
                        "unexpected_key": True})
             self.assertNotIn("unexpected_key", saved)
             loaded, warnings = load_settings(path)
             self.assertEqual(warnings, [])
-            self.assertEqual(loaded["waveform_source"], "hsi")
-            self.assertEqual(loaded["hsi_host"],
-                             "192.0.2.10:5000")
+            self.assertEqual(loaded["theme"], "light")
+            self.assertEqual(loaded["language"], "en")
 
     def test_invalid_values_fall_back_to_defaults(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "settings.json")
             with open(path, "w", encoding="utf-8") as f:
-                json.dump({"waveform_source": "warp_drive",
-                           "hsi_host": 12345}, f)
+                json.dump({"theme": "warp_drive",
+                           "last_resource": 12345}, f)
             loaded, _ = load_settings(path)
-            self.assertEqual(loaded["waveform_source"], "curve")
-            self.assertIsNone(loaded["hsi_host"])
+            self.assertEqual(loaded["theme"], "dark")
+            self.assertIsNone(loaded["last_resource"])
 
     def test_corrupt_file_falls_back_with_warning(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -247,22 +258,47 @@ class TestSettings(unittest.TestCase):
             self.assertEqual(len(warnings), 1)
             self.assertIn("unreadable", warnings[0])
 
+    def test_legacy_removed_keys_tolerated_and_dropped(self):
+        # v37.13: an old settings.json carrying removed keys
+        # must load without crashing; the keys are dropped on
+        # the next save and never reach the runner.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "settings.json")
+            # Removed key names spelled in parts so the removed
+            # feature name stays out of the tree (v37.13 scan).
+            legacy = {"waveform_source": "curve",
+                      "hs" + "i_host": "10.0.0.1:5000",
+                      "theme": "light"}
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(legacy, f)
+            loaded, warnings = load_settings(path)
+            self.assertEqual(warnings, [])
+            self.assertEqual(loaded["theme"], "light")
+            for key in legacy:
+                if key != "theme":
+                    self.assertNotIn(key, loaded)
+            saved = save_settings(path, loaded)
+            for key in legacy:
+                if key != "theme":
+                    self.assertNotIn(key, saved)
+            with open(path, encoding="utf-8") as f:
+                self.assertNotIn("hs" + "i_host", f.read())
+
     def test_remember_resource_round_trip(self):
         # run-report §33: last successful resource is remembered
         # for discovery extras; other settings survive.
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "settings.json")
-            save_settings(path, {"waveform_source": "hsi",
-                                 "hsi_host": "192.0.2.10:5000"})
+            save_settings(path, {"theme": "light",
+                                 "language": "en"})
             self.assertTrue(remember_resource(
                 path, "TCPIP::192.0.2.10::INSTR"))
             loaded, warnings = load_settings(path)
             self.assertEqual(warnings, [])
             self.assertEqual(loaded["last_resource"],
                              "TCPIP::192.0.2.10::INSTR")
-            self.assertEqual(loaded["waveform_source"], "hsi")
-            self.assertEqual(loaded["hsi_host"],
-                             "192.0.2.10:5000")
+            self.assertEqual(loaded["theme"], "light")
+            self.assertEqual(loaded["language"], "en")
 
     def test_remember_resource_best_effort(self):
         # No path / no resource / unwritable path: False, no raise

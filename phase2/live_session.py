@@ -22,7 +22,8 @@ Retry policy: only transport failures (timeout / disconnect) are
 retried, at most twice; an instrument error (EVMsg? non-empty) stops
 the flow immediately and is never retried.
 """
-import struct
+
+from i18n import t
 
 # *ESR? error bits (IEEE 488.2): CME 0x20 | EXE 0x10 | DDE 0x08 |
 # QYE 0x04. Bit 0 (OPC, operation complete) and bit 1 (RQC) are NOT
@@ -33,7 +34,7 @@ ESR_ERROR_BITS = 0x3C
 def evmsg_is_empty(msg):
     """True if an EVMsg? reply means the error queue is empty.
 
-    Real-instrument finding (MSO46B FV 2.28.19, the project owner on the Windows
+    Real-instrument finding (MSO46B FV 2.28.19, Maintainer on the Windows
     PC, 2026-12-10 17:52): the empty queue answers
     1,"No events to report - new events pending *ESR?" — the message
     TEXT is the empty marker, not the numeric code (the old test only
@@ -41,6 +42,52 @@ def evmsg_is_empty(msg):
     misread this as a queued error).
     """
     return msg is not None and "No events to report" in msg
+
+
+# Informational system-event codes (Maintainer 2026-12-23, MDO34
+# acceptance): the manual's System Event table (4-5-6 manual
+# pp.1775-1776; 3 Series MDO manual Table 3-8, same codes) lists
+# 400 Query event, 401 Power on (PON bit 7), 402 Operation
+# complete (OPC bit 0), 403 User request (URQ bit 6), 405 Request
+# control, 468 Knob/Keypad value changed and 472 Application
+# variable changed with NO error bit. Those are information, not
+# command failures, and must never fail a step. Deliberately NOT
+# in this set, although they sit in the same table: 404 Power
+# fail (annotated DDE bit 3) and 410/420/430/440 Query
+# INTERRUPTED/UNTERMINATED/DEADLOCKED (annotated QYE bit 2) --
+# the table itself marks them as errors. Command errors
+# (100-171, CME), execution errors (200s/2000s, EXE), device
+# errors (310-314, DDE) and execution warnings (528+, EXE) are
+# likewise errors here: only the codes above are filtered, an
+# unparseable message counts as an error, and nothing else is
+# swallowed. 0/1 are the "No events to report" empty markers.
+INFO_EVENT_CODES = frozenset(
+    (0, 1, 400, 401, 402, 403, 405, 468, 472))
+
+
+def evmsg_code(msg):
+    """Numeric event code of an EVMsg? reply, or None."""
+    try:
+        return int(str(msg).split(",", 1)[0].strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def evmsg_is_info(msg):
+    """True for informational system events (see INFO_EVENT_CODES)
+    and the empty-queue markers; False for every error code and
+    for unparseable text."""
+    if evmsg_is_empty(msg):
+        return True
+    return evmsg_code(msg) in INFO_EVENT_CODES
+
+
+def split_event_messages(msgs):
+    """(info, errors) partition of drained EVMsg? messages."""
+    info, errors = [], []
+    for m in msgs or []:
+        (info if evmsg_is_info(m) else errors).append(m)
+    return info, errors
 
 
 def esr_error_bits(esr):
@@ -70,7 +117,7 @@ PYVISA_MISSING_MSG = (
 def open_resource_manager(pyvisa, backend=None):
     """Create a pyvisa ResourceManager without ever passing None.
 
-    BUGFIX 2026-12-11 (S1 live crash, the project owner 2026-12-11 10:09):
+    BUGFIX 2026-12-11 (S1 live crash, Maintainer 2026-12-11 10:09):
     pyvisa 1.16.2 open_visa_library() runs
     specification.rsplit("@", 1) on its argument, so passing None
     raises AttributeError: 'NoneType' object has no attribute
@@ -150,6 +197,9 @@ class LiveSession:
         self._rm = None
         self._inst = None
         self.log = []  # [(direction, text)] — transcript for live_meta
+        # Set by connect_with_fallback: actual path/protocol and
+        # any fallback reason, for live_meta["connection"].
+        self.connection_info = None
 
     def __enter__(self):
         pyvisa = require_pyvisa()
@@ -291,3 +341,209 @@ def list_resources(visa_backend=None):
         return list(rm.list_resources())
     finally:
         rm.close()
+
+
+# ------------------------------------------------------------------
+# HiSLIP backend support + HiSLIP-first connect with explicit
+# fallback (Maintainer 2026-12-23, HiSLIP batch).
+#
+# Backend facts (verified 2026-12-23 against vendor/package docs):
+#   * NI-VISA: HiSLIP supported since 5.1 (NI-VISA readme "Added
+#     support for HiSLIP" under 5.1; NI KnowledgeBase article
+#     "Does NI-VISA Supports HiSLIP Protocol?", updated
+#     2026-08-04: "NI-VISA 5.1 or above does support HiSLIP
+#     protocol" and "As of today, NI-VISA does not support
+#     HiSLIP version 2.0"). So the system-default IVI backend on
+#     Maintainer' PC does HiSLIP 1.x plaintext, never 2.0 TLS/auth.
+#   * pyvisa-py (@py): ships its own HiSLIP implementation
+#     (pyvisa_py/protocols/hislip.py, TCPIPInstrHiSLIP dispatched
+#     on the hislip0 device name; PyPI project page lists
+#     zeroconf as the optional dependency "for HiSLIP and VICP
+#     devices discovery" -- discovery only, a manually given
+#     hislip0 resource needs no zeroconf).
+#   * This application implements HiSLIP 1.0 plaintext only;
+#     HiSLIP 2.0 TLS/authentication is a known limitation
+#     (README). A scope set to secure-only HiSLIP will fail the
+#     HiSLIP leg and fall back (LAN target) or error (explicit
+#     LAN-HiSLIP choice) -- with the reason shown, never silently.
+# ------------------------------------------------------------------
+
+def hislip_backend_support(backend=None):
+    """What is known about HiSLIP on a PyVISA backend.
+
+    Returns {backend, supported, note}: supported True only
+    where the backend itself is known to implement HiSLIP
+    (pyvisa-py); None where it depends on the installed vendor
+    library/version (system default / @ivi / @ni -- NI-VISA
+    >= 5.1 does, older or other-vendor libraries must be
+    checked). Never claims support that was not verified.
+    """
+    name = (backend or "").strip()
+    if name == "@py" or name.startswith("@py"):
+        return {"backend": backend, "supported": True,
+                "note": t('live_session.pyvisa_py_has_a_built_in_hislip')}
+    if name in ("", "@ivi", "@ni"):
+        return {"backend": backend, "supported": None,
+                "note": t('live_session.depends_on_the_installed_visa_library_ni')}
+    return {"backend": backend, "supported": None,
+            "note": t('live_session.hislip_support_of_unknown_backend_r_is') % name}
+
+
+HISLIP_FAILURE_HINT = (
+    "HiSLIP 1.0（明文）連不上（VI_ERROR_INP_PROT_VIOL 常為"
+    "儀器只接受 TLS）：請以 VXI-11 session（TCPIP0::<IP>::"
+    "inst0::INSTR）查詢 HISLip:ENABle?、HISLip:ENCRyption?、"
+    "HISLip:PORT? 判讀——ENCRyption 為 MANDatory 時只接受 "
+    "HiSLIP 2.0 TLS，NI-VISA 不支援、程式端無解，須在儀器端"
+    "改為 CLIEnt（會降低 LAN 安全，由用戶決定，程式不自動"
+    "更改）；ENABle 為 OFF 時設 HISLip:ENABle ON 後重試；"
+    "PORT 非 4880 時記下實際埠號回報。另確認 VISA 後端支援 "
+    "HiSLIP（NI-VISA 5.1 以上，或 pyvisa-py @py）、TCP 4880 "
+    "未被防火牆擋下；fallback VXI-11 可照常量測")
+
+
+def hislip_failure_hint():
+    """Short fallback line (v37.6, Maintainer 2026-12-30): the long
+    diagnostic checklist crowded the settings page; status
+    surfaces keep one short sentence, detail stays in the
+    attempt error / fix note."""
+    return t('gui_app.hislip_fallback_short')
+
+
+def _resource_protocol(resource):
+    """Protocol label without importing discovery (circular):
+    hislip device name -> HiSLIP, other TCPIP INSTR -> VXI-11,
+    SOCKET/USB/... by prefix."""
+    text = resource or ""
+    upper = text.upper()
+    if upper.startswith("TCPIP"):
+        if upper.endswith("::SOCKET"):
+            return "SOCKET"
+        if "::HISLIP" in upper:
+            return "HiSLIP"
+        return "VXI-11"
+    head = upper.split("::", 1)[0]
+    return head.rstrip("0123456789") or "other"
+
+
+def _resource_interface(resource):
+    proto = _resource_protocol(resource)
+    if proto == "HiSLIP":
+        return "LAN-HiSLIP"
+    if proto in ("VXI-11", "SOCKET"):
+        return "LAN"
+    return proto
+
+
+class ConnectError(RuntimeError):
+    """All connect candidates failed; carries the attempt log."""
+
+    def __init__(self, message, attempts):
+        super().__init__(message)
+        self.attempts = attempts
+
+
+def connect_with_fallback(candidates, explicit=False,
+                          visa_backend=None, session_factory=None,
+                          timeout_ms=10000, hislip_expected=None):
+    """Open the first candidate that answers *IDN?.
+
+    candidates: ordered resource strings (HiSLIP first for a
+    LAN target -- discovery.connect_candidates builds the
+    list). explicit=True means the user picked a specific
+    interface: only the first candidate is tried, no path
+    switching. Every attempt is recorded; a fallback (a later
+    candidate succeeding after an earlier failure) is reported
+    in the returned info dict -- callers MUST surface it
+    (GUI status line / log / live_meta["connection"]), it is
+    never silent.
+
+    session_factory(resource) -> session with __enter__/query/
+    close (default LiveSession); injectable for fake tests.
+    Returns (session, idn, info) with the session left OPEN
+    and info attached as session.connection_info. Raises
+    ConnectError listing every attempt when all fail.
+    hislip_expected=False (known model without HiSLIP, v33)
+    suppresses the HiSLIP diagnostic hint even if a HiSLIP
+    candidate is somehow attempted; None/True keep it.
+    """
+    if not candidates:
+        raise ConnectError("no connect candidates", [])
+    todo = list(candidates[:1] if explicit else candidates)
+    if session_factory is None:
+        def session_factory(resource):
+            # v37.6: HiSLIP leg uses the self-developed
+            # HiSLIP 2.0 plaintext client (firmware 2.30.14
+            # rejects 1.0 clients); other paths stay VISA.
+            if _resource_protocol(resource) == "HiSLIP":
+                from hislip_client import HiSLIPSession
+                return HiSLIPSession(resource,
+                                     timeout_ms=timeout_ms)
+            return LiveSession(resource, timeout_ms=timeout_ms,
+                               visa_backend=visa_backend)
+    attempts = []
+    for resource in todo:
+        sess = session_factory(resource)
+        try:
+            sess.__enter__()
+            idn = sess.query("*IDN?").strip()
+            # Drain stale events at connect (Maintainer 2026-12-23):
+            # a previous session's queue must not fail the next
+            # measurement. Best-effort, same as the GUI path.
+            try:
+                sess.drain_errors()
+                sess.check_esr()
+            except Exception:
+                pass
+        except Exception as e:
+            try:
+                sess.close()
+            except Exception:
+                pass
+            error = "%s: %s" % (type(e).__name__, e)
+            if (_resource_protocol(resource) == "HiSLIP"
+                    and hislip_expected is not False):
+                error += " | " + hislip_failure_hint()
+            error = error[:300]
+            attempts.append({"resource": resource,
+                             "protocol": _resource_protocol(resource),
+                             "interface": _resource_interface(resource),
+                             "ok": False, "error": error})
+            continue
+        attempts.append({"resource": resource,
+                         "protocol": _resource_protocol(resource),
+                         "interface": _resource_interface(resource),
+                         "ok": True, "error": None})
+        failed = [a for a in attempts if not a["ok"]]
+        info = {
+            "requested_resource": candidates[0],
+            "actual_resource": resource,
+            "protocol": _resource_protocol(resource),
+            "interface": _resource_interface(resource),
+            "explicit": bool(explicit),
+            "fallback": bool(failed),
+            "fallback_reason": (
+                "; ".join("%s (%s) failed: %s"
+                          % (a["protocol"], a["resource"],
+                             a["error"]) for a in failed)
+                if failed else None),
+            "attempts": attempts,
+            "backend": visa_backend,
+            "hislip_backend": hislip_backend_support(visa_backend),
+        }
+        sess.connection_info = info
+        if hasattr(sess, "log"):
+            sess.log.append(
+                ("!", "connected via %s (%s)%s"
+                 % (info["protocol"], resource,
+                    "; FALLBACK: " + info["fallback_reason"]
+                    if failed else "")))
+        return sess, idn, info
+    detail = "; ".join(
+        "%s (%s): %s" % (a["protocol"], a["resource"], a["error"])
+        for a in attempts)
+    raise ConnectError(
+        t('live_session.connection_failed_s_s')
+        % (detail,
+           t('live_session.this_interface_was_explicitly_selected_so_no') if explicit else ""),
+        attempts)

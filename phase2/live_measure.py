@@ -2,13 +2,18 @@
 """
 Phase 2 live measurement adapter (design §3.6).
 
-The ONLY junction between the live path and the Phase 1 engine:
-take (t, {1: SCL, 2: SDA}) arrays — from the instrument or from the
-offline test double — and call the UNCHANGED Phase 1 measure().
-Judgment rules, anchors, worst-case selection, fSCL pool logic and
-the tBUF n/a prompt all live in Phase 1 and are not re-implemented
-here. This module only adds live_meta / execution_log / traceability
-placeholder fields around the identical results structure.
+The ONLY junction between the live path and the protocol pack
+engine: take (t, {1: SCL, 2: SDA}) arrays — from the instrument
+or from the offline test double — and dispatch through the
+protocol-pack interface (stage 1.8; the shipped pack
+for the product, an explicit `pack=` for another pack or a
+test double). Judgment rules, anchors, worst-case selection,
+fSCL pool logic and the tBUF n/a prompt all live in the pack
+and are not re-implemented here. This module only adds
+live_meta / execution_log / traceability placeholder fields
+around the identical results structure. The registry is passed
+to the engine explicitly on every dispatch (stage 1.8 ruling);
+no product path relies on the engine's implicit default.
 
 Output files per live run (name includes a timestamp; offline Phase 1
 outputs are never overwritten):
@@ -20,26 +25,53 @@ import json
 import os
 import sys
 
-# Phase 1 engine import (read-only reuse; phase1/ is never modified).
+# Protocol-pack interface (stage 1.8): the pack ships in the
+# sibling phase1/ directory (package layout: phase1/ + phase2/).
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _GOAL_DIR = os.path.dirname(_HERE)
 sys.path.insert(0, os.path.join(_GOAL_DIR, "phase1"))
-import i2c_phase1 as p1  # noqa: E402
+from i2c_pack import default_pack as _default_pack  # noqa: E402
 
 
-def measure_live(t, scl, sda, vdd, mode, items=None):
-    """Run the Phase 1 engine on live arrays. Returns
-    (results, detail) with the exact Phase 1 structure."""
+def _pack(pack):
+    return pack if pack is not None else _default_pack()
+
+
+def measure_live(t, scl, sda, vdd, mode, items=None, pack=None,
+                 reg=None, vih_v=None,
+                 attribution_premise=False):
+    """Run the pack engine on live arrays. Returns
+    (results, detail) with the exact engine structure.
+
+    Dispatch is through the pack interface with the registry
+    passed explicitly (stage 1.8): `reg` defaults to the pack's
+    registry handle -- the identical object the engine's lazy
+    default would have used, so values are unchanged. When
+    `items` is None it is loaded through the pack (registry
+    file re-read + validated, historical semantics), or derived
+    from an explicitly supplied `reg`."""
+    pack = _pack(pack)
     if items is None:
-        items = p1.load_profile(p1.PROFILE_PATH, vdd, mode)
-    return p1.measure(t, scl, sda, vdd, items)
+        items = (pack.items_from_registry(reg, vdd, mode)
+                 if reg is not None
+                 else pack.load_items(vdd, mode))
+    if reg is None:
+        reg = pack.registry()
+    if getattr(pack, "protocol_id", None) == "smbus":
+        # SMBus VIH version selection (v37) + attribution
+        # premise declaration (v37.15 stretch grading).
+        return pack.measure(
+            t, scl, sda, vdd, items, reg=reg, vih_v=vih_v,
+            attribution_premise=attribution_premise)
+    return pack.measure(t, scl, sda, vdd, items, reg=reg)
 
 
 def write_live_outputs(name, outdir, results, detail, items, mode,
                        live_meta, execution_log, traceability=None,
                        packets=None, decode_table=None,
                        cross_check=None, statistics=None,
-                       cross_capture_worst=None, builtin_comparison=None):
+                       cross_capture_worst=None, builtin_comparison=None,
+                       pack=None):
     """Write <name>_result.csv + <name>_measurements.json.
 
     The CSV is byte-identical in format to Phase 1's (Screenshot
@@ -51,8 +83,9 @@ def write_live_outputs(name, outdir, results, detail, items, mode,
     is computed from live_meta["dt_ns"] and added here.
     """
     os.makedirs(outdir, exist_ok=True)
-    p1.write_result_csv(os.path.join(outdir, "%s_result.csv" % name),
-                        results, items, mode, name)
+    _pack(pack).write_result_csv(
+        os.path.join(outdir, "%s_result.csv" % name),
+        results, items, mode, name)
     payload = {
         "results": results,
         "detail": detail,
@@ -80,13 +113,17 @@ def write_live_outputs(name, outdir, results, detail, items, mode,
         payload["builtin_comparison"] = builtin_comparison
     with open(os.path.join(outdir, "%s_measurements.json" % name),
               "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=1, default=float)
+        # v37.17: one dumps+write -- json.dump to file emits
+        # millions of token writes on 311-packet captures
+        # (30 MB payload); compact separators too.
+        f.write(json.dumps(payload, separators=(",", ":"),
+                           default=float))
     return (os.path.join(outdir, "%s_result.csv" % name),
             os.path.join(outdir, "%s_measurements.json" % name))
 
 
 def sampling_uncertainty(dt_ns, results):
-    """Machine-readable sampling-uncertainty flags (the reviewer F2, TC-SMP).
+    """Machine-readable sampling-uncertainty flags (Verifier F2, TC-SMP).
 
     The Phase 1 engine's pass/fail is NOT changed here — this is a
     reporting layer on top of it, so a GUI or downstream program
@@ -111,7 +148,13 @@ def sampling_uncertainty(dt_ns, results):
         it holds because this DUT's edges are ~2 ns, far below one
         16 ns step. If a future DUT had slower edges, the flag
         would need raw-sample evidence instead.
-      * Other items are us-scale and unaffected by ns sampling.
+      * Other items are us-scale and unaffected by ns sampling
+        at live dt -- but a coarse offline file (dt = 1 us WFM)
+        makes even us items unconfirmable near their limits
+        (v37.3): any time-unit item whose |margin| is smaller
+        than 2*dt is flagged inconclusive the same way.
+        fSMB/fSCL (kHz) are converted through the period
+        margin. Reporting only; verdicts unchanged.
     Returns {"dt_ns": float, "items": {item: {...}}, "notes": [...]}.
     Items with no sampling concern are omitted from "items".
     """
@@ -164,20 +207,86 @@ def sampling_uncertainty(dt_ns, results):
                            "(%.1f ns): this %s cannot be confirmed at "
                            "this sampling rate; record as inconclusive, "
                            "not Pass" % (abs(float(margin)), dt_ns, item))}
+    # v37.3: coarse-dt flagging for the remaining time items.
+    _unit_ns = {"ns": 1.0, "us": 1e3, "ms": 1e6}
+    _item_unit = {
+        "tHD;STA": "us", "tLOW": "us", "tHIGH": "us",
+        "tSU;STA": "us", "tSU;STO": "us", "tBUF": "us",
+        "tSU;DAT": "ns", "tLOW:TEXT": "ms", "tLOW:CEXT": "ms",
+        "tTIMEOUT": "ms",
+        # tHD;DAT is us for I2C, ns for SMBus (Table 2 unit);
+        # results carry min_lim/value in the item unit, and
+        # the SMBus value is >= 1000x the I2C-scale value, so
+        # infer: a margin above 100 in an SMBus result set
+        # (tLOW:TEXT present) is ns.
+        "tHD;DAT": "ns" if "tLOW:TEXT" in results else "us",
+        "tVD;DAT": "us", "tVD;ACK": "us"}
+    for item, unit in _item_unit.items():
+        if item in out["items"]:
+            continue
+        r = results.get(item)
+        if r is None or r.get("value") is None:
+            continue
+        margin = r.get("margin")
+        if margin is None:
+            continue
+        margin_ns = abs(float(margin)) * _unit_ns[unit]
+        if margin_ns < 2.0 * dt_ns:
+            out["items"][item] = {
+                "status": "inconclusive",
+                "reason": ("|margin| %.1f ns < 2 x sampling "
+                           "interval (%.1f ns): this %s cannot "
+                           "be confirmed at this sampling rate; "
+                           "record as inconclusive, not Pass"
+                           % (margin_ns, dt_ns, item))}
+    for item in ("fSMB", "fSCL"):
+        r = results.get(item)
+        if r is None or r.get("value") is None:
+            continue
+        value = float(r["value"])
+        lo, hi = r.get("min_lim"), r.get("max_lim")
+        # period margin against the nearer frequency limit
+        gaps_ns = []
+        if hi and value > 0:
+            gaps_ns.append(abs(1.0 / value - 1.0 / hi) * 1e6)
+        if lo and value > 0:
+            gaps_ns.append(abs(1.0 / value - 1.0 / lo) * 1e6)
+        if gaps_ns and min(gaps_ns) < 2.0 * dt_ns:
+            out["items"][item] = {
+                "status": "inconclusive",
+                "reason": ("period margin %.1f ns < 2 x sampling "
+                           "interval (%.1f ns): this %s cannot "
+                           "be confirmed at this sampling rate; "
+                           "record as inconclusive, not Pass"
+                           % (min(gaps_ns), dt_ns, item))}
     if out["items"]:
         out["notes"].append(
-            "Sampling interval %.1f ns: tr/tf values carry the flags "
-            "above. The engine pass/fail is unchanged; the flags are "
-            "the machine-readable record (the reviewer F2)." % dt_ns)
+            "Sampling interval %.1f ns: flagged values carry the "
+            "flags above. The engine pass/fail is unchanged; the "
+            "flags are the machine-readable record (Verifier F2)."
+            % dt_ns)
     return out
 
 
 def summarize(results):
-    """(n_pass, n_fail, n_na) over the 13 items."""
+    """Legacy (n_pass, n_fail, n_na): Timeout event counts
+    with Fail, Indeterminate in the n/a bucket.  Use
+    verdict_summary() for the v37.15 five-state counts."""
     n_pass = sum(1 for r in results.values() if r["pass"] is True)
     n_fail = sum(1 for r in results.values() if r["pass"] is False)
     n_na = sum(1 for r in results.values() if r["pass"] is None)
     return n_pass, n_fail, n_na
+
+
+def verdict_summary(results):
+    """({verdict: count}, overall verdict) over core items
+    (v37.15).  Non-required observations are not in results
+    and cannot affect the overall verdict."""
+    import smbus_stretch
+    verdicts = [smbus_stretch.verdict_of(r)
+                for r in results.values()]
+    return (smbus_stretch.verdict_counts(verdicts),
+            smbus_stretch.overall_verdict(verdicts))
 
 
 def worst_traceability_stub(results, detail):
@@ -201,7 +310,7 @@ def worst_traceability_stub(results, detail):
             "packet_t_stop_us": None,
             "attribution": "unattributed",
             "note": "Stage 1: packet grouping not yet implemented "
-                    "(Stage 3). Worst anchor time %.3f us, line %s."
+                    "(Stage 3). Worst anchor time %.3f µs, line %s."
                     % (wc.get("instance_time_us") or float("nan"),
                        wc.get("line")),
         }

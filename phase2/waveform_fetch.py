@@ -33,7 +33,7 @@ class FetchValidationError(Exception):
     pass
 
 
-def preflight_sources(session, channels=(1, 2)):
+def preflight_sources(session, channels=(1, 2), model=None):
     """curvequery-style source discovery + pre-download check, with
     the command set verified against the 4-5-6 Programmer Manual:
     DATa:SOUrce:AVAILable? (p.491) lists the sources available for
@@ -48,7 +48,15 @@ def preflight_sources(session, channels=(1, 2)):
     AVAILable? (older firmware / other series) is noted once and
     the fetch proceeds. MSO 2 / MDO 3 availability of these two
     commands is NOT verified here — see run-report §13 (DPO1
-    discussion deferred per the project owner 2026-12-10 23:11)."""
+    discussion deferred per Maintainer 2026-12-10 23:11)."""
+    if (model or "").startswith("MDO3"):
+        # MDO3 manual has no DATa:SOUrce:AVAILable? and no
+        # DISPlay:GLOBal group: sending them would queue
+        # undefined-header errors. Skip the (warning-only)
+        # pre-check explicitly instead.
+        return {}, ["MDO3: DATa:SOUrce:AVAILable? / "
+                    "DISPlay:GLOBal pre-check not available "
+                    "on this series; skipped"]
     try:
         reply = session.query("DATa:SOUrce:AVAILable?")
     except Exception:
@@ -214,7 +222,7 @@ def validate_fetch(preamble, volts, t, samplerate_hz=None):
 
 def fetch_both_channels(session, record_length, samplerate_hz=None,
                         chunk_points=None, on_progress=None,
-                        timing=None):
+                        timing=None, model=None):
     """Fetch CH1 (SCL) then CH2 (SDA). Returns
     (t, {1: scl, 2: sda}, preambles, warnings). The two channels share
     one time axis (same XINCR/XZERO); a mismatch raises.
@@ -224,7 +232,8 @@ def fetch_both_channels(session, record_length, samplerate_hz=None,
     through to fetch_channel for progress feedback on large
     records."""
     preflight_t0 = time.perf_counter()
-    _, pre_warnings = preflight_sources(session, (1, 2))
+    _, pre_warnings = preflight_sources(session, (1, 2),
+                                        model=model)
     _add_timing(timing, "preflight_s",
                 time.perf_counter() - preflight_t0)
     t1, scl, pre1, w1 = fetch_channel(session, 1, record_length,

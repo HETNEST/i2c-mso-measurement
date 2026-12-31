@@ -1,0 +1,399 @@
+TekScope Version: 2.28.19
+2026-12-11T09:40:44+08:00
+
+bus1(I2C)
+Start Time,Address(h),Data(h),Ack(h),Unknown/Unframed(h),Error,Stop Time
+-99.77613ms,50:Write,00,,,,-99.67784ms
+-99.67784ms,50:Read,10,,,,-99.57707ms
+-99.27523ms,50:Read,12,,,,-99.17454ms
+-98.77427ms,50:Read,14 16,,,,-98.62654ms
+-98.27334ms,50:Read,18 1A 1C,,,,-98.07909ms
+-97.77246ms,50:Read,1E 20 22 24,,,,-97.53168ms
+-97.27163ms,50:Read,26 28 2A 2C,,,,-97.03086ms
+-96.77064ms,50:Read,2E 30 32 34,,,,-96.52985ms
+-96.26971ms,50:Read,36 38 3A 3C,,,,-96.02892ms
+-95.76862ms,50:Write,17,,,,-95.67048ms
+-95.67048ms,50:Read,3E,,,,-95.56972ms
+-95.26742ms,102:Write,F3 BE,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-95.07572ms
+-94.76651ms,103:Write,66 BB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-94.57482ms
+-94.26539ms,152:Write,,NACK NACK,,Unexpected NACK on Addr(2),-94.16704ms
+-94.16704ms,79:Read,77 A7,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,-94.02126ms
+-93.76425ms,153:Write,BE EB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-93.57401ms
+-93.57401ms,79:Read,BE EB,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,-93.42824ms
+-90.75846ms,00:Write,,,,,-90.70475ms
+-90.25795ms,50:Write,00,,,,-90.15981ms
+-90.15981ms,50:Read,10,,,,-90.05904ms
+-89.75693ms,50:Read,12,,,,-89.65624ms
+-89.25597ms,50:Read,14 16,,,,-89.10824ms
+-88.75504ms,50:Read,18 1A 1C,,,,-88.56079ms
+-88.25416ms,50:Read,1E 20 22 24,,,,-88.01338ms
+-87.75312ms,50:Read,26 28 2A 2C,,,,-87.51233ms
+-87.25233ms,50:Read,2E 30 32 34,,,,-87.01155ms
+-86.7515ms,50:Read,36 38 3A 3C,,,,-86.51067ms
+-86.25037ms,50:Write,17,,,,-86.15222ms
+-86.15222ms,50:Read,3E,,,,-86.05147ms
+-85.74917ms,102:Write,F3 BE,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-85.55747ms
+-85.24827ms,103:Write,66 BB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-85.05657ms
+-84.74713ms,152:Write,,NACK NACK,,Unexpected NACK on Addr(2),-84.64878ms
+-84.64878ms,79:Read,77 A7,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,-84.50302ms
+-84.24602ms,153:Write,BE EB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-84.05576ms
+-84.05576ms,79:Read,BE EB,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,-83.90998ms
+-83.7451ms,3B:Read,50 51 52,NACK NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data(2),-83.55189ms
+-83.5275ms,3B:Write,50 51 52,NACK NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data(2),-83.33429ms
+-81.24051ms,00:Write,,,,,-81.1868ms
+-80.74ms,50:Write,00,,,,-80.64186ms
+-80.64186ms,50:Read,10,,,,-80.54109ms
+-80.23902ms,50:Read,12,,,,-80.13834ms
+-79.73819ms,50:Read,14 16,,,,-79.59047ms
+-79.23726ms,50:Read,18 1A 1C,,,,-79.04301ms
+-78.73638ms,50:Read,1E 20 22 24,,,,-78.4956ms
+-78.23513ms,50:Read,26 28 2A 2C,,,,-77.99435ms
+-77.73435ms,50:Read,2E 30 32 34,,,,-77.49358ms
+-77.23353ms,50:Read,36 38 3A 3C,,,,-76.99274ms
+-76.73253ms,50:Write,17,,,,-76.63437ms
+-76.63437ms,50:Read,3E,,,,-76.53362ms
+-76.23132ms,102:Write,F3 BE,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-76.03962ms
+-75.73041ms,103:Write,66 BB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-75.53871ms
+-75.22928ms,152:Write,,NACK NACK,,Unexpected NACK on Addr(2),-75.13094ms
+-75.13094ms,79:Read,77 A7,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,-74.98516ms
+-74.72816ms,153:Write,BE EB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-74.5379ms
+-74.5379ms,79:Read,BE EB,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,-74.39213ms
+-71.72275ms,00:Write,,,,,-71.66904ms
+-71.22225ms,50:Write,00,,,,-71.12411ms
+-71.12411ms,50:Read,10,,,,-71.02334ms
+-70.72128ms,50:Read,12,,,,-70.62059ms
+-70.22032ms,50:Read,14 16,,,,-70.07259ms
+-69.71939ms,50:Read,18 1A 1C,,,,-69.52513ms
+-69.21851ms,50:Read,1E 20 22 24,,,,-68.97773ms
+-68.71745ms,50:Read,26 28 2A 2C,,,,-68.47667ms
+-68.21669ms,50:Read,2E 30 32 34,,,,-67.9759ms
+-67.71585ms,50:Read,36 38 3A 3C,,,,-67.47507ms
+-67.21477ms,50:Write,17,,,,-67.11662ms
+-67.11662ms,50:Read,3E,,,,-67.01587ms
+-66.71369ms,102:Write,F3 BE,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-66.52199ms
+-66.21278ms,103:Write,66 BB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-66.02109ms
+-65.71166ms,152:Write,,NACK NACK,,Unexpected NACK on Addr(2),-65.61331ms
+-65.61331ms,79:Read,77 A7,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,-65.46753ms
+-65.21053ms,153:Write,BE EB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-65.02028ms
+-65.02028ms,79:Read,BE EB,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,-64.87451ms
+-62.20491ms,00:Write,,,,,-62.15119ms
+-61.7044ms,50:Write,00,,,,-61.60626ms
+-61.60626ms,50:Read,10,,,,-61.50549ms
+-61.20342ms,50:Read,12,,,,-61.10274ms
+-60.70247ms,50:Read,14 16,,,,-60.55474ms
+-60.20144ms,50:Read,18 1A 1C,,,,-60.00718ms
+-59.70056ms,50:Read,1E 20 22 24,,,,-59.45977ms
+-59.19973ms,50:Read,26 28 2A 2C,,,,-58.95895ms
+-58.69874ms,50:Read,2E 30 32 34,,,,-58.45794ms
+-58.1979ms,50:Read,36 38 3A 3C,,,,-57.95712ms
+-57.69681ms,50:Write,17,,,,-57.59867ms
+-57.59867ms,50:Read,3E,,,,-57.49792ms
+-57.19561ms,102:Write,F3 BE,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-57.00397ms
+-56.69477ms,103:Write,66 BB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-56.50306ms
+-56.19363ms,152:Write,,NACK NACK,,Unexpected NACK on Addr(2),-56.09528ms
+-56.09528ms,79:Read,77 A7,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,-55.94951ms
+-55.69251ms,153:Write,BE EB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-55.50225ms
+-55.50225ms,79:Read,BE EB,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,-55.35648ms
+-52.68693ms,00:Write,,,,,-52.63322ms
+-52.18643ms,50:Write,00,,,,-52.08827ms
+-52.08827ms,50:Read,10,,,,-51.98751ms
+-51.68545ms,50:Read,12,,,,-51.58476ms
+-51.18449ms,50:Read,14 16,,,,-51.03676ms
+-50.68357ms,50:Read,18 1A 1C,,,,-50.48533ms
+-50.18254ms,50:Read,1E 20 22 24,,,,-49.94175ms
+-49.68149ms,50:Read,26 28 2A 2C,,,,-49.4407ms
+-49.1807ms,50:Read,2E 30 32 34,,,,-48.93992ms
+-48.67965ms,50:Read,36 38 3A 3C,,,,-48.43887ms
+-48.17858ms,50:Write,17,,,,-48.08041ms
+-48.08041ms,50:Read,3E,,,,-47.97966ms
+-47.67717ms,102:Write,F3 BE,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-47.48546ms
+-47.17643ms,103:Write,66 BB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-46.98474ms
+-46.67531ms,152:Write,,NACK NACK,,Unexpected NACK on Addr(2),-46.57696ms
+-46.57696ms,79:Read,77 A7,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,-46.43118ms
+-46.17417ms,153:Write,BE EB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-45.98393ms
+-45.98393ms,79:Read,BE EB,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,-45.83816ms
+-44.17011ms,0D:Read,AA AB AC,NACK NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data(2),-43.97691ms
+-43.95237ms,0D:Write,AA AB AC,NACK NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data(2),-43.75916ms
+-43.16845ms,00:Write,,,,,-43.11474ms
+-42.66795ms,50:Write,00,,,,-42.56981ms
+-42.56981ms,50:Read,10,,,,-42.46903ms
+-42.16697ms,50:Read,12,,,,-42.06629ms
+-41.66601ms,50:Read,14 16,,,,-41.51828ms
+-41.16509ms,50:Read,18 1A 1C,,,,-40.97083ms
+-40.66425ms,50:Read,1E 20 22 24,,,,-40.42347ms
+-40.1632ms,50:Read,26 28 2A 2C,,,,-39.92242ms
+-39.66243ms,50:Read,2E 30 32 34,,,,-39.42164ms
+-39.16137ms,50:Read,36 38 3A 3C,,,,-38.92059ms
+-38.66029ms,50:Write,17,,,,-38.56214ms
+-38.56214ms,50:Read,3E,,,,-38.46139ms
+-38.15909ms,102:Write,F3 BE,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-37.96739ms
+-37.65819ms,103:Write,66 BB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-37.46649ms
+-37.1571ms,152:Write,,NACK NACK,,Unexpected NACK on Addr(2),-37.05875ms
+-37.05875ms,79:Read,77 A7,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,-36.91298ms
+-36.65598ms,153:Write,BE EB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-36.46573ms
+-36.46573ms,79:Read,BE EB,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,-36.31995ms
+-33.65043ms,00:Write,,,,,-33.59671ms
+-33.14992ms,50:Write,00,,,,-33.05178ms
+-33.05178ms,50:Read,10,,,,-32.95101ms
+-32.64894ms,50:Read,12,,,,-32.54826ms
+-32.14799ms,50:Read,14 16,,,,-32.00026ms
+-31.64706ms,50:Read,18 1A 1C,,,,-31.4528ms
+-31.14595ms,50:Read,1E 20 22 24,,,,-30.90517ms
+-30.64508ms,50:Read,26 28 2A 2C,,,,-30.4043ms
+-30.14408ms,50:Read,2E 30 32 34,,,,-29.90329ms
+-29.64325ms,50:Read,36 38 3A 3C,,,,-29.40246ms
+-29.14217ms,50:Write,17,,,,-29.04402ms
+-29.04402ms,50:Read,3E,,,,-28.94326ms
+-28.64096ms,102:Write,F3 BE,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-28.44926ms
+-28.14006ms,103:Write,66 BB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-27.94836ms
+-27.63893ms,152:Write,,NACK NACK,,Unexpected NACK on Addr(2),-27.54068ms
+-27.54068ms,79:Read,77 A7,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,-27.39491ms
+-27.13768ms,153:Write,BE EB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-26.94742ms
+-26.94742ms,79:Read,BE EB,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,-26.80165ms
+-25.63486ms,54:Read,7A 7B 7C,NACK NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data(2),-25.44166ms
+-25.41706ms,54:Write,7A 7B 7C,NACK NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data(2),-25.22386ms
+-24.13217ms,00:Write,,,,,-24.07846ms
+-23.63168ms,50:Write,00,,,,-23.53352ms
+-23.53352ms,50:Read,10,,,,-23.43276ms
+-23.13069ms,50:Read,12,,,,-23.03001ms
+-22.62974ms,50:Read,14 16,,,,-22.48201ms
+-22.12881ms,50:Read,18 1A 1C,,,,-21.93455ms
+-21.62793ms,50:Read,1E 20 22 24,,,,-21.38714ms
+-21.12688ms,50:Read,26 28 2A 2C,,,,-20.88607ms
+-20.62608ms,50:Read,2E 30 32 34,,,,-20.38529ms
+-20.12502ms,50:Read,36 38 3A 3C,,,,-19.88424ms
+-19.62393ms,50:Write,17,,,,-19.52579ms
+-19.52579ms,50:Read,3E,,,,-19.42504ms
+-19.12273ms,102:Write,F3 BE,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-18.93104ms
+-18.62184ms,103:Write,66 BB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-18.43013ms
+-18.1207ms,152:Write,,NACK NACK,,Unexpected NACK on Addr(2),-18.02235ms
+-18.02235ms,79:Read,77 A7,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,-17.87658ms
+-17.61952ms,153:Write,BE EB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-17.42928ms
+-17.42928ms,79:Read,BE EB,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,-17.2835ms
+-14.61403ms,00:Write,,,,,-14.56031ms
+-14.11342ms,50:Write,00,,,,-14.01527ms
+-14.01527ms,50:Read,10,,,,-13.91451ms
+-13.61245ms,50:Read,12,,,,-13.51176ms
+-13.11149ms,50:Read,14 16,,,,-12.96376ms
+-12.61056ms,50:Read,18 1A 1C,,,,-12.4163ms
+-12.10968ms,50:Read,1E 20 22 24,,,,-11.86889ms
+-11.60885ms,50:Read,26 28 2A 2C,,,,-11.36807ms
+-11.10797ms,50:Read,2E 30 32 34,,,,-10.86719ms
+-10.60692ms,50:Read,36 38 3A 3C,,,,-10.36614ms
+-10.10584ms,50:Write,17,,,,-10.0077ms
+-10.0077ms,50:Read,3E,,,,-9.906936ms
+-9.604639ms,102:Write,F3 BE,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-9.412934ms
+-9.103726ms,103:Write,66 BB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-8.912033ms
+-8.602607ms,152:Write,,NACK NACK,,Unexpected NACK on Addr(2),-8.504255ms
+-8.504255ms,79:Read,77 A7,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,-8.358481ms
+-8.10147ms,153:Write,BE EB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,-7.911218ms
+-7.911218ms,79:Read,BE EB,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,-7.765449ms
+-7.09942ms,18:Read,67 68 69,NACK NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data(2),-6.906208ms
+-6.881758ms,18:Write,67 68 69,NACK NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data(2),-6.68856ms
+-5.095679ms,00:Write,,,,,-5.041961ms
+-4.595166ms,50:Write,00,,,,-4.497024ms
+-4.497024ms,50:Read,10,,,,-4.396256ms
+-4.094191ms,50:Read,12,,,,-3.993509ms
+-3.593231ms,50:Read,14 16,,,,-3.445503ms
+-3.092302ms,50:Read,18 1A 1C,,,,-2.898052ms
+-2.591198ms,50:Read,1E 20 22 24,,,,-2.350417ms
+-2.09038ms,50:Read,26 28 2A 2C,,,,-1.84959ms
+-1.589375ms,50:Read,2E 30 32 34,,,,-1.348408ms
+-1.088367ms,50:Read,36 38 3A 3C,,,,-847.5865�s
+-587.2949�s,50:Write,17,,,,-489.1351�s
+-489.1351�s,50:Read,3E,,,,-388.3836�s
+-86.07806�s,102:Write,F3 BE,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,105.6166�s
+414.8176�s,103:Write,66 BB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,606.5183�s
+915.9542�s,152:Write,,NACK NACK,,Unexpected NACK on Addr(2),1.014305ms
+1.014305ms,79:Read,77 A7,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,1.160074ms
+1.417073ms,153:Write,BE EB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,1.607329ms
+1.607329ms,79:Read,BE EB,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,1.753103ms
+4.422545ms,00:Write,,,,,4.476265ms
+4.923057ms,50:Write,00,,,,5.0212ms
+5.0212ms,50:Read,10,,,,5.12197ms
+5.423858ms,50:Read,12,,,,5.524546ms
+5.924818ms,50:Read,14 16,,,,6.072545ms
+6.425746ms,50:Read,18 1A 1C,,,,6.620003ms
+6.92685ms,50:Read,1E 20 22 24,,,,7.167633ms
+7.427682ms,50:Read,26 28 2A 2C,,,,7.668461ms
+7.928449ms,50:Read,2E 30 32 34,,,,8.16924ms
+8.429505ms,50:Read,36 38 3A 3C,,,,8.670217ms
+8.930513ms,50:Write,17,,,,9.028656ms
+9.028656ms,50:Read,3E,,,,9.129415ms
+9.431713ms,102:Write,F3 BE,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,9.623419ms
+9.932626ms,103:Write,66 BB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,10.12432ms
+10.43374ms,152:Write,,NACK NACK,,Unexpected NACK on Addr(2),10.5321ms
+10.5321ms,79:Read,77 A7,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,10.67788ms
+10.93488ms,153:Write,BE EB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,11.12514ms
+11.12514ms,79:Read,BE EB,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,11.2709ms
+11.436ms,3B:Read,50 51 52,NACK NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data(2),11.62921ms
+11.65361ms,3B:Write,50 51 52,NACK NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data(2),11.84679ms
+14.44613ms,00:Write,,,,,14.49984ms
+14.94664ms,50:Write,00,,,,15.04869ms
+15.04869ms,50:Read,10,,,,15.14945ms
+15.44746ms,50:Read,12,,,,15.54815ms
+15.94842ms,50:Read,14 16,,,,16.09615ms
+16.44935ms,50:Read,18 1A 1C,,,,16.6436ms
+16.95045ms,50:Read,1E 20 22 24,,,,17.19124ms
+17.45128ms,50:Read,26 28 2A 2C,,,,17.69207ms
+17.95229ms,50:Read,2E 30 32 34,,,,18.19307ms
+18.45322ms,50:Read,36 38 3A 3C,,,,18.694ms
+18.95429ms,50:Write,17,,,,19.05245ms
+19.05245ms,50:Read,3E,,,,19.1532ms
+19.4555ms,102:Write,F3 BE,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,19.6472ms
+19.9564ms,103:Write,66 BB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,20.1481ms
+20.45754ms,152:Write,,NACK NACK,,Unexpected NACK on Addr(2),20.55588ms
+20.55588ms,79:Read,77 A7,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,20.70166ms
+20.95866ms,153:Write,BE EB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,21.14891ms
+21.14891ms,79:Read,BE EB,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,21.29468ms
+23.96446ms,00:Write,,,,,24.01817ms
+24.46496ms,50:Write,00,,,,24.56311ms
+24.56311ms,50:Read,10,,,,24.66388ms
+24.96598ms,50:Read,12,,,,25.06668ms
+25.46695ms,50:Read,14 16,,,,25.61468ms
+25.96787ms,50:Read,18 1A 1C,,,,26.16213ms
+26.46875ms,50:Read,1E 20 22 24,,,,26.70955ms
+26.96981ms,50:Read,26 28 2A 2C,,,,27.21059ms
+27.47059ms,50:Read,2E 30 32 34,,,,27.71137ms
+27.97141ms,50:Read,36 38 3A 3C,,,,28.21232ms
+28.4724ms,50:Write,17,,,,28.57054ms
+28.57054ms,50:Read,3E,,,,28.6713ms
+28.9736ms,102:Write,F3 BE,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,29.1653ms
+29.4745ms,103:Write,66 BB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,29.6662ms
+29.97563ms,152:Write,,NACK NACK,,Unexpected NACK on Addr(2),30.07398ms
+30.07398ms,79:Read,77 A7,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,30.21976ms
+30.47676ms,153:Write,BE EB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,30.66701ms
+30.66701ms,79:Read,BE EB,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,30.81279ms
+33.48216ms,00:Write,,,,,33.53587ms
+33.98266ms,50:Write,00,,,,34.08082ms
+34.08082ms,50:Read,10,,,,34.18158ms
+34.48365ms,50:Read,12,,,,34.58433ms
+34.98447ms,50:Read,14 16,,,,35.1322ms
+35.4854ms,50:Read,18 1A 1C,,,,35.67966ms
+35.9865ms,50:Read,1E 20 22 24,,,,36.22729ms
+36.48733ms,50:Read,26 28 2A 2C,,,,36.72812ms
+36.98834ms,50:Read,2E 30 32 34,,,,37.22912ms
+37.48917ms,50:Read,36 38 3A 3C,,,,37.72994ms
+37.99006ms,50:Write,17,,,,38.08823ms
+38.08823ms,50:Read,3E,,,,38.18897ms
+38.49128ms,102:Write,F3 BE,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,38.68298ms
+38.99218ms,103:Write,66 BB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,39.18388ms
+39.49331ms,152:Write,,NACK NACK,,Unexpected NACK on Addr(2),39.59166ms
+39.59166ms,79:Read,77 A7,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,39.73743ms
+39.99443ms,153:Write,BE EB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,40.18469ms
+40.18469ms,79:Read,BE EB,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,40.33046ms
+43.00002ms,00:Write,,,,,43.05372ms
+43.50051ms,50:Write,00,,,,43.59867ms
+43.59867ms,50:Read,10,,,,43.69943ms
+44.00149ms,50:Read,12,,,,44.10218ms
+44.50263ms,50:Read,14 16,,,,44.65036ms
+45.00333ms,50:Read,18 1A 1C,,,,45.19759ms
+45.50421ms,50:Read,1E 20 22 24,,,,45.745ms
+46.00527ms,50:Read,26 28 2A 2C,,,,46.24604ms
+46.50603ms,50:Read,2E 30 32 34,,,,46.74682ms
+47.00687ms,50:Read,36 38 3A 3C,,,,47.24765ms
+47.50795ms,50:Write,17,,,,47.6061ms
+47.6061ms,50:Read,3E,,,,47.70685ms
+48.00903ms,102:Write,F3 BE,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,48.20073ms
+48.50993ms,103:Write,66 BB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,48.70163ms
+49.01106ms,152:Write,,NACK NACK,,Unexpected NACK on Addr(2),49.10941ms
+49.10941ms,79:Read,77 A7,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,49.25518ms
+49.51219ms,153:Write,BE EB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,49.70243ms
+49.70243ms,79:Read,BE EB,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,49.84821ms
+51.51613ms,0D:Read,AA AB AC,NACK NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data(2),51.70934ms
+51.73388ms,0D:Write,AA AB AC,NACK NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data(2),51.92709ms
+52.51779ms,00:Write,,,,,52.5715ms
+53.01829ms,50:Write,00,,,,53.11644ms
+53.11644ms,50:Read,10,,,,53.2172ms
+53.51926ms,50:Read,12,,,,53.61995ms
+54.02023ms,50:Read,14 16,,,,54.16796ms
+54.52125ms,50:Read,18 1A 1C,,,,54.71551ms
+55.02235ms,50:Read,1E 20 22 24,,,,55.26314ms
+55.52319ms,50:Read,26 28 2A 2C,,,,55.76397ms
+56.02419ms,50:Read,2E 30 32 34,,,,56.26498ms
+56.52503ms,50:Read,36 38 3A 3C,,,,56.7658ms
+57.0261ms,50:Write,17,,,,57.12425ms
+57.12425ms,50:Read,3E,,,,57.225ms
+57.5273ms,102:Write,F3 BE,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,57.71903ms
+58.02822ms,103:Write,66 BB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,58.21993ms
+58.52936ms,152:Write,,NACK NACK,,Unexpected NACK on Addr(2),58.62771ms
+58.62771ms,79:Read,77 A7,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,58.77348ms
+59.03049ms,153:Write,BE EB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,59.22074ms
+59.22074ms,79:Read,BE EB,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,59.36652ms
+62.03602ms,00:Write,,,,,62.08973ms
+62.53651ms,50:Write,00,,,,62.63467ms
+62.63467ms,50:Read,10,,,,62.73543ms
+63.03749ms,50:Read,12,,,,63.13818ms
+63.53845ms,50:Read,14 16,,,,63.68618ms
+64.03938ms,50:Read,18 1A 1C,,,,64.23359ms
+64.54043ms,50:Read,1E 20 22 24,,,,64.78122ms
+65.04127ms,50:Read,26 28 2A 2C,,,,65.28205ms
+65.54227ms,50:Read,2E 30 32 34,,,,65.78305ms
+66.04309ms,50:Read,36 38 3A 3C,,,,66.28388ms
+66.54418ms,50:Write,17,,,,66.64232ms
+66.64232ms,50:Read,3E,,,,66.74308ms
+67.04538ms,102:Write,F3 BE,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,67.23708ms
+67.54616ms,103:Write,66 BB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,67.73786ms
+68.04728ms,152:Write,,NACK NACK,,Unexpected NACK on Addr(2),68.14563ms
+68.14563ms,79:Read,77 A7,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,68.29141ms
+68.54842ms,153:Write,BE EB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,68.73867ms
+68.73867ms,79:Read,BE EB,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,68.88444ms
+70.05123ms,54:Read,7A 7B 7C,NACK NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data(2),70.24443ms
+70.26902ms,54:Write,7A 7B 7C,NACK NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data(2),70.46223ms
+71.55379ms,00:Write,,,,,71.6075ms
+72.05429ms,50:Write,00,,,,72.15245ms
+72.15245ms,50:Read,10,,,,72.25321ms
+72.55527ms,50:Read,12,,,,72.65596ms
+73.05623ms,50:Read,14 16,,,,73.20396ms
+73.55715ms,50:Read,18 1A 1C,,,,73.75141ms
+74.05808ms,50:Read,1E 20 22 24,,,,74.29887ms
+74.55891ms,50:Read,26 28 2A 2C,,,,74.7997ms
+75.05989ms,50:Read,2E 30 32 34,,,,75.30068ms
+75.56072ms,50:Read,36 38 3A 3C,,,,75.8015ms
+76.0618ms,50:Write,17,,,,76.15995ms
+76.15995ms,50:Read,3E,,,,76.26071ms
+76.56301ms,102:Write,F3 BE,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,76.7547ms
+77.06391ms,103:Write,66 BB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,77.25561ms
+77.56517ms,152:Write,,NACK NACK,,Unexpected NACK on Addr(2),77.66352ms
+77.66352ms,79:Read,77 A7,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,77.80929ms
+78.06629ms,153:Write,BE EB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,78.25655ms
+78.25655ms,79:Read,BE EB,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,78.40232ms
+81.07176ms,00:Write,,,,,81.12548ms
+81.57227ms,50:Write,00,,,,81.67042ms
+81.67042ms,50:Read,10,,,,81.77118ms
+82.07325ms,50:Read,12,,,,82.17393ms
+82.57421ms,50:Read,14 16,,,,82.72194ms
+83.07514ms,50:Read,18 1A 1C,,,,83.26942ms
+83.57602ms,50:Read,1E 20 22 24,,,,83.81837ms
+84.07706ms,50:Read,26 28 2A 2C,,,,84.31785ms
+84.57784ms,50:Read,2E 30 32 34,,,,84.81863ms
+85.07867ms,50:Read,36 38 3A 3C,,,,85.31946ms
+85.57975ms,50:Write,17,,,,85.6779ms
+85.6779ms,50:Read,3E,,,,85.77866ms
+86.08096ms,102:Write,F3 BE,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,86.27266ms
+86.58186ms,103:Write,66 BB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,86.77356ms
+87.08299ms,152:Write,,NACK NACK,,Unexpected NACK on Addr(2),87.18123ms
+87.18123ms,79:Read,77 A7,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,87.32701ms
+87.58424ms,153:Write,BE EB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,87.7745ms
+87.7745ms,79:Read,BE EB,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,87.92027ms
+88.58608ms,18:Read,67 68 69,NACK NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data(2),88.77928ms
+88.80373ms,18:Write,67 68 69,NACK NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data(2),88.99694ms
+90.58982ms,00:Write,,,,,90.64353ms
+91.09032ms,50:Write,00,,,,91.18846ms
+91.18846ms,50:Read,10,,,,91.28923ms
+91.5913ms,50:Read,12,,,,91.69198ms
+92.09226ms,50:Read,14 16,,,,92.23999ms
+92.59319ms,50:Read,18 1A 1C,,,,92.78746ms
+93.09407ms,50:Read,1E 20 22 24,,,,93.33485ms
+93.5949ms,50:Read,26 28 2A 2C,,,,93.83572ms
+94.09571ms,50:Read,2E 30 32 34,,,,94.3365ms
+94.59655ms,50:Read,36 38 3A 3C,,,,94.83733ms
+95.09763ms,50:Write,17,,,,95.19578ms
+95.19578ms,50:Read,3E,,,,95.29653ms
+95.59883ms,102:Write,F3 BE,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,95.79053ms
+96.09973ms,103:Write,66 BB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,96.29143ms
+96.60087ms,152:Write,,NACK NACK,,Unexpected NACK on Addr(2),96.69922ms
+96.69922ms,79:Read,77 A7,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,96.84499ms
+97.10205ms,153:Write,BE EB,NACK NACK NACK,,Unexpected NACK on Addr(2); Unexpected NACK on Data,97.29229ms
+97.29229ms,79:Read,BE EB,NACK NACK,,Unexpected NACK on Addr; Unexpected NACK on Data,97.43807ms
+

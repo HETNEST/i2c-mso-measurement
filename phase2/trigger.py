@@ -24,9 +24,10 @@ Two pieces, both about the G2 functional question:
      never pretend the target was triggered.
      When bus_trigger is "unknown" (W0' not run yet), the flow
      refuses to configure any trigger and tells the caller to run
-     W0' first. This is the G2 gate (design §5.3, the reviewer §0).
+     W0' first. This is the G2 gate (design §5.3, Verifier §0).
 """
 from instrument import cmd_setup_i2c_trigger
+from live_session import split_event_messages
 
 
 def verify_bus_trigger_functional(session, capability, address7=0x50,
@@ -41,11 +42,16 @@ def verify_bus_trigger_functional(session, capability, address7=0x50,
     bits (0x3C; an OPC-only ESR is benign). Any error means the
     trigger is not available on this instrument.
     """
-    cmds = cmd_setup_i2c_trigger(address7=address7, data=list(data),
-                                 direction=direction)
+    cmds = cmd_setup_i2c_trigger(
+        address7=address7, data=list(data),
+        direction=direction,
+        model=getattr(capability, "model", None) or "MSO46B")
     for c in cmds:
         session.write(c)
-    errs = session.drain_errors()
+    # Informational system events (401 Power on etc., see
+    # live_session.INFO_EVENT_CODES) are not a rejection; every
+    # error code / ESR error bit still fails W0'.
+    info, errs = split_event_messages(session.drain_errors())
     esr = session.check_esr()
     licenses = list(capability.licenses or [])
     if errs or esr:
@@ -54,7 +60,7 @@ def verify_bus_trigger_functional(session, capability, address7=0x50,
                 "bus_trigger": False,
                 "trigger_license_source": None,
                 "commands": cmds,
-                "errors": errs,
+                "errors": errs, "info_events": info,
                 "esr": esr,
                 "note": ("Bus trigger setup was rejected by the "
                          "instrument (EVMsg?=%r ESR error bits=%s). "
@@ -63,11 +69,17 @@ def verify_bus_trigger_functional(session, capability, address7=0x50,
                          "rising edge + Python transaction search). "
                          "This is NOT a Stage 2 failure (design §5.3)."
                          % (errs, esr))}
-    source = _license_source(licenses)
+    # Licence is not queried (Maintainer 2026-12-23): with no supplied
+    # list the source is honestly "unknown", never a guessed
+    # licence name.
+    source = _license_source(licenses) or "unknown"
     capability.set_bus_trigger(True, source=source)
     note = ("Bus trigger setup accepted on this instrument "
             "(address 0x%02X, data %s)."
             % (address7, " ".join("%02X" % b for b in data)))
+    if source == "unknown":
+        note += (" Licence was not queried (ignored by ruling); "
+                 "trigger licence source is unknown/unconfirmed.")
     if source == "DEMO-LICENCE":
         note += (" Trigger capability here comes from the DEMO licence "
                  "DEMO-LICENCE; it does NOT prove SUP4-SREMBD itself "
@@ -76,7 +88,7 @@ def verify_bus_trigger_functional(session, capability, address7=0x50,
             "bus_trigger": True,
             "trigger_license_source": source,
             "commands": cmds,
-            "errors": errs,
+            "errors": errs, "info_events": info,
             "esr": esr,
             "note": note}
 
