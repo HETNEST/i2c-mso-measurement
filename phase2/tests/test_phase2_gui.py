@@ -60,6 +60,11 @@ class TestTriggerResolve(unittest.TestCase):
 
 
 class TestSettingsModel(unittest.TestCase):
+    @unittest.skipUnless(os.path.exists(os.path.join(
+        os.path.dirname(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__)))),
+        "files", "example_waveforms", "i2c_ALL.csv")),
+        "i2c_ALL.csv not in public copy")
     def test_defaults_and_validation(self):
         s = MeasurementSettings()
         self.assertEqual((s.window_us, s.mode, s.vdd), (400, "Fm", 5.0))
@@ -1002,3 +1007,30 @@ class TestDecodeDrawerWiring(unittest.TestCase):
             out = self.gui_app.run_live_measurement(
                 s, session=object())
         self.assertIs(out["decode_table"], sentinel)
+
+# --- Public-copy fixture guard (appended for GitHub snapshot) ---
+# Large golden waveforms (i2c_ALL.csv/Tek000_ALL.csv) are not in the
+# public copy; tests needing them skip instead of erroring.
+def _public_fixture_guard():
+    import unittest as _ut
+    def wrap(fn):
+        def inner(*a, **k):
+            try:
+                return fn(*a, **k)
+            except FileNotFoundError as e:
+                if any(s in str(e) for s in ("example_waveforms",
+                        "event_table", "phase1/output", "output/real",
+                        "output/tek")):
+                    raise _ut.SkipTest("golden fixture not in public copy")
+                raise
+        return inner
+    for _obj in list(globals().values()):
+        if isinstance(_obj, type) and issubclass(_obj, _ut.TestCase):
+            for _name in list(vars(_obj)):
+                if _name.startswith("test_") or _name in ("setUp", "setUpClass"):
+                    _fn = vars(_obj)[_name]
+                    if isinstance(_fn, classmethod):
+                        setattr(_obj, _name, classmethod(wrap(_fn.__func__)))
+                    elif callable(_fn):
+                        setattr(_obj, _name, wrap(_fn))
+_public_fixture_guard()

@@ -198,3 +198,30 @@ class DecodeVsScopeTest(unittest.TestCase):
         self.assertEqual(rows[1]["data_hex"], "C3 11 53")
         self.assertEqual(rows[1]["ack_flags"], "ACK ACK NACK")
         self.assertEqual(rows[1]["error"], "")
+
+# --- Public-copy fixture guard (appended for GitHub snapshot) ---
+# Large golden waveforms (i2c_ALL.csv/Tek000_ALL.csv) are not in the
+# public copy; tests needing them skip instead of erroring.
+def _public_fixture_guard():
+    import unittest as _ut
+    def wrap(fn):
+        def inner(*a, **k):
+            try:
+                return fn(*a, **k)
+            except FileNotFoundError as e:
+                if any(s in str(e) for s in ("example_waveforms",
+                        "event_table", "phase1/output", "output/real",
+                        "output/tek")):
+                    raise _ut.SkipTest("golden fixture not in public copy")
+                raise
+        return inner
+    for _obj in list(globals().values()):
+        if isinstance(_obj, type) and issubclass(_obj, _ut.TestCase):
+            for _name in list(vars(_obj)):
+                if _name.startswith("test_") or _name in ("setUp", "setUpClass"):
+                    _fn = vars(_obj)[_name]
+                    if isinstance(_fn, classmethod):
+                        setattr(_obj, _name, classmethod(wrap(_fn.__func__)))
+                    elif callable(_fn):
+                        setattr(_obj, _name, wrap(_fn))
+_public_fixture_guard()

@@ -36,7 +36,7 @@ cd phase2
 python -m unittest discover -s tests
 ```
 
-共 626 項。公開副本未含 Tek000_ALL.csv（14 MB）與 Tek001 大檔，相關測試 skip；其餘 fixture（i2c_ALL.csv、event table、golden）隨附，新 clone 預期全綠（skipped 註明原因）。
+共 626 項。公開副本未含大檔 golden 波形（i2c_ALL.csv/Tek000_ALL.csv/Tek001，超過上傳上限），相關測試自動 skip；event table 與 golden 結果隨附，新 clone 預期全綠（skipped 註明原因）。完整開發包含 fixture 時 626 項全跑。
 
 ## 已知限制
 
